@@ -820,8 +820,17 @@
   // desaparece al parsear— y el cursor saltaría al final en cada tecla.
   // Sólo se sincroniza al abrir o al regenerar, que es cuando el array cambia
   // por debajo.
+  // La aplicación y la conclusión se editan igual que lo demás desde el 12 dic
+  // 2026, con su guion por línea. Antes eran dos `textarea` a pelo sobre una
+  // cadena, y lo que se veía escribiendo no era lo que salía impreso: la
+  // cartilla las trata como una LISTA (ver `nodosDeCampo`), así que una
+  // conclusión escrita en seis renglones salía con un solo guion delante. El
+  // propietario lo arregló escribiéndoselos a mano, y entonces el primero
+  // salía doble.
   let textoClaves = {}; // id de punto → texto del textarea
   let textoIntro = '';
+  let textoAplicacion = '';
+  let textoConclusion = '';
 
   const sincronizarTextos = () => {
     const nuevos = {};
@@ -830,7 +839,14 @@
     });
     textoClaves = nuevos;
     textoIntro = clavesATexto(outline?.intro);
+    textoAplicacion = clavesATexto(textoAClaves(outline?.application));
+    textoConclusion = clavesATexto(textoAClaves(outline?.conclusion));
   };
+
+  /** El campo de vuelta a la cadena que guarda la schiță: una línea por frase,
+   *  separadas por una línea en blanco, que es como las escribe
+   *  `generateOutline`. */
+  const campoDeTexto = (texto) => textoAClaves(texto).join('\n\n');
 
   const crearSchita = async () => {
     // Se genera una sola vez desde la estructura ya escrita. No se regenera
@@ -2054,13 +2070,36 @@
           </div>
         {/each}
 
+        <!-- Una frase por línea, igual que la introducción y las claves de un
+             punto: así se edita lo mismo que se imprime (ver `campoDeTexto`).
+             El texto es estado propio por el mismo motivo que allí. -->
         <label class="campo">
           <span>{$_('app.sermons.outline_application')}</span>
-          <textarea spellcheck="false" rows="3" bind:value={outline.application} on:input={guardarSchita}></textarea>
+          <small class="campo__pista">{$_('app.sermons.outline_lines_help')}</small>
+          <textarea
+            spellcheck="false"
+            class="campo__lista"
+            rows="3"
+            bind:value={textoAplicacion}
+            on:input={() => {
+              outline.application = campoDeTexto(textoAplicacion);
+              guardarSchita();
+            }}
+          ></textarea>
         </label>
         <label class="campo">
           <span>{$_('app.sermons.conclusion')}</span>
-          <textarea spellcheck="false" rows="3" bind:value={outline.conclusion} on:input={guardarSchita}></textarea>
+          <small class="campo__pista">{$_('app.sermons.outline_lines_help')}</small>
+          <textarea
+            spellcheck="false"
+            class="campo__lista"
+            rows="3"
+            bind:value={textoConclusion}
+            on:input={() => {
+              outline.conclusion = campoDeTexto(textoConclusion);
+              guardarSchita();
+            }}
+          ></textarea>
         </label>
       </div>
 

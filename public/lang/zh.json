@@ -616,7 +616,7 @@
         "share": "分享这篇讲章",
         "copied": "链接已复制"
       },
-      "print_outline_hint": "沿短边对折。若 PDF 超过一页，请双面打印并沿短边翻页，然后把各张纸一张套一张地对折。",
+      "print_outline_hint": "双面打印，沿短边翻页。每张纸有四面，按阅读顺序编号；若想要半页大小，可沿虚线裁开。",
       "idea_exegetical": "释经性中心思想",
       "idea_exegetical_help": "经文对当时的受信者说了什么？主题＋关于该主题所说的内容。",
       "outline_intro": "引言（要点）",

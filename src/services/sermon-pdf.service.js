@@ -13,11 +13,10 @@
  *
  * Cuándo se usa cada formato:
  *   - La predicación, en **vertical**: es texto seguido y se lee como un folio.
- *   - La schiță, en **apaisado a dos columnas**: cada columna es la mitad de la
- *     hoja, así que al doblar por el medio queda una cartilla que cabe dentro
- *     de la Biblia. Si no cabe en dos caras pasa a cuatro, a ocho… siempre en
- *     múltiplos de cuatro y con la imposición del cuadernillo — ver
- *     `definirSchita`.
+ *   - La schiță, en **apaisado a dos columnas**: cada columna es una cara y las
+ *     caras van seguidas, así que una hoja impresa por las dos caras da cuatro.
+ *     Cuando se pasa de ahí por poco, la letra se encoge lo justo para no
+ *     gastar una hoja más — ver `definirSchita`.
  *
  * El folio de la predicación se rehízo el 2 nov 2026, después de llevar al
  * atril la primera predicación preparada con la aplicación. Lo que cambió y por
@@ -37,6 +36,7 @@ import {
   sermonWordCount,
   sinMarcadorDeSubtitulo,
   estimatedMinutes,
+  textoAClaves,
 } from './sermon-content.service.js';
 
 // ── Medidas de la página ──────────────────────────────────────────────────
@@ -832,7 +832,68 @@ const columnaDeSchita = (trozos) => ({ stack: trozos, width: '*' });
 // pdfmake le da a cada cara: desde la definición esto no se ve. Pasarse
 // significa que pdfmake derrama la columna en una hoja nueva por su cuenta y
 // el orden de lectura se rompe.
-const ALTO_CARA = 530;
+const ALTO_CARA = 538;
+
+// ── La cartilla de una sola hoja ──────────────────────────────────────────
+//
+// «La idea es que ocupe sólo 2 páginas, es decir 4 partes» — el propietario, el
+// 12 dic 2026, con la primera schiță larga ya impresa: cuatro puntos, siete
+// caras, dos hojas, y la última con un tercio de texto.
+//
+// Una hoja impresa por las dos caras da CUATRO caras. Pasarse de ahí por una o
+// dos obliga a llevar al atril una hoja suelta más, que es lo que se quiere
+// evitar; y encogiendo un poco la letra y, sobre todo, el aire entre renglones,
+// esas dos caras de más caben en las cuatro que ya hay.
+//
+// La regla tiene una condición que importa tanto como el ajuste: **sólo se
+// encoge si de verdad ahorra una hoja.** El cuerpo de 15 pt no es un capricho —
+// se midió desde el atril, a 70 cm y levantando la vista (ver `T`)— así que
+// pagarlo por quedarse en siete caras en vez de ocho, que son dos hojas de
+// todas formas, sería regalar legibilidad a cambio de nada. Por eso se compone
+// primero a tamaño natural, se cuentan las hojas, y sólo se busca un ajuste que
+// baje de ahí.
+//
+// Lo que se encoge y en qué orden:
+//
+//   - `aire` aprieta los márgenes y el interlineado, y es lo PRIMERO que se
+//     toca: un renglón más junto se sigue leyendo igual de lejos, mientras que
+//     una letra más pequeña no. Nunca baja del espaciado simple — el factor se
+//     aplica al aire que SOBRA de 1, no al interlineado entero.
+//   - `k` encoge la escala tipográfica entera, de modo que la jerarquía (el
+//     titular contra el cuerpo contra la cita) se mantiene igual.
+//
+// El suelo es `k = 0.76`, o sea 11,4 pt de cuerpo. Más abajo se entra en el
+// tamaño que el propietario ya rechazó una vez por no reconocer la línea de un
+// vistazo, y entonces vale más la pena gastar la hoja.
+const CARAS_POR_HOJA = 4;
+const AJUSTES = [
+  { k: 1, aire: 1 }, // 15 pt: lo de siempre.
+  { k: 1, aire: 0.6 }, // la misma letra, con la mitad del aire.
+  { k: 0.93, aire: 0.55 }, // 14
+  { k: 0.87, aire: 0.5 }, // 13
+  { k: 0.8, aire: 0.45 }, // 12
+  { k: 0.76, aire: 0.4 }, // 11,4 — el suelo.
+];
+
+/**
+ * La escala de la cartilla para un ajuste dado.
+ *
+ * `m()` encoge un margen y `l()` un interlineado. Los cuerpos salen de `T`
+ * multiplicados, nunca escritos otra vez: así cambiar `T.schitaClave` sigue
+ * moviendo los seis ajustes a la vez.
+ */
+const escalaDe = ({ k, aire }) => ({
+  k,
+  titulo: T.schitaTitulo * k,
+  punto: T.schitaPunto * k,
+  clave: T.schitaClave * k,
+  nota: T.schitaNota * k,
+  cita: T.schitaCita * k,
+  m: (v) => v * aire,
+  l: (v) => 1 + (v - 1) * aire,
+});
+
+const ESCALA_NATURAL = escalaDe(AJUSTES[0]);
 
 // ── Cuánto ocupa una línea de la cartilla ─────────────────────────────────
 //
@@ -882,19 +943,19 @@ const renglonesDe = (texto, tamano, ancho) => {
  * así que mide menos que la columna. Con el ancho de la columna entera salían
  * menos renglones de los que se imprimen.
  */
-const altoDeSchita = (nodo, ancho = ANCHO_COLUMNA_SCHITA) => {
+const altoDeSchita = (nodo, ancho = ANCHO_COLUMNA_SCHITA, cuerpo = ESCALA_NATURAL.clave) => {
   const margenes = (nodo.margin?.[1] || 0) + (nodo.margin?.[3] || 0);
   const dentro = Math.max(80, ancho - (nodo.margin?.[0] || 0) - (nodo.margin?.[2] || 0));
-  if (nodo.stack) return nodo.stack.reduce((a, n) => a + altoDeSchita(n, dentro), 0) + margenes;
+  if (nodo.stack) return nodo.stack.reduce((a, n) => a + altoDeSchita(n, dentro, cuerpo), 0) + margenes;
   // Una cita lleva su barra dibujada con el borde de una tabla de una celda
   // (ver `bloqueCitado`). Sin esta rama, cada versículo citado mediría CERO y
   // la cara se declararía medio vacía estando llena: es la trampa 71, otra vez
   // y en el otro documento. Los 3 pt son el relleno de la celda.
   if (nodo.table) {
-    return nodo.table.body.flat().reduce((a, celda) => a + altoDeSchita(celda, dentro - 7), 0) + margenes + 3;
+    return nodo.table.body.flat().reduce((a, celda) => a + altoDeSchita(celda, dentro - 7, cuerpo), 0) + margenes + 3;
   }
   const texto = textoDeRun(nodo);
-  const tamano = nodo.fontSize || T.schitaClave;
+  const tamano = nodo.fontSize || cuerpo;
   return renglonesDe(texto, tamano, dentro) * tamano * ALTO_DE_RENGLON * (nodo.lineHeight || 1) + margenes;
 };
 
@@ -911,46 +972,75 @@ const altoDeSchita = (nodo, ancho = ANCHO_COLUMNA_SCHITA) => {
  * El reparto lo hace `bloquesDe`, que es el mismo que usa `TextoFormateado`
  * en pantalla. Por eso la cartilla impresa y el Modo Amvon no pueden
  * discrepar: no hay dos lectores de esta sintaxis, hay uno.
+ *
+ * Devuelve TROZOS (`{ nodo, titular }`) y no nodos sueltos porque un rótulo del
+ * predicador es, para el reparto, lo mismo que el titular de una sección: no
+ * puede quedarse solo al pie de una columna. Se vio impreso el 12 dic 2026 —
+ * «INTUNERICUL N-A BIRUIT.» cerraba una cara y su contenido empezaba en la
+ * siguiente.
  */
-const nodosDeBloques = (bloques) =>
+const nodosDeBloques = (bloques, E = ESCALA_NATURAL) =>
   bloques.map((b) => {
     if (b.tipo === 'subtitulo') {
       return {
-        text: b.texto.toUpperCase(),
-        fontSize: T.schitaClave,
-        bold: true,
-        characterSpacing: 0.4,
-        margin: [0, 7, 0, 3],
+        titular: true,
+        nodo: {
+          text: b.texto.toUpperCase(),
+          fontSize: E.clave,
+          bold: true,
+          characterSpacing: 0.4,
+          margin: [0, E.m(7), 0, E.m(3)],
+        },
       };
     }
     if (b.tipo === 'cita') {
       // En línea y un par de puntos más pequeña: ver `enLinea` en
       // `bloqueCitado` y `T.schitaCita`.
-      return bloqueCitado(b.label, runsDeTexto(b.texto), {
-        enLinea: true,
-        fontSize: T.schitaCita,
-        color: GRIS,
-        lineHeight: 1.2,
-        margin: [0, 2, 0, 2],
-        unbreakable: false,
-      });
+      return {
+        nodo: bloqueCitado(b.label, runsDeTexto(b.texto), {
+          enLinea: true,
+          fontSize: E.cita,
+          color: GRIS,
+          lineHeight: E.l(1.2),
+          margin: [0, E.m(2), 0, E.m(2)],
+          unbreakable: false,
+        }),
+      };
     }
     // `runsDeTexto` y no texto plano: una línea puede traer lo marcado con
     // asteriscos, y sin esto el símbolo saldría impreso tal cual.
     return {
-      text: ['- ', ...runsDeTexto(b.texto)],
-      fontSize: T.schitaClave,
-      margin: [0, 0, 0, 2],
-      lineHeight: 1.25,
+      nodo: {
+        text: ['- ', ...runsDeTexto(b.texto)],
+        fontSize: E.clave,
+        margin: [0, 0, 0, E.m(2)],
+        lineHeight: E.l(1.25),
+      },
     };
   });
 
 /** Las líneas de una lista de claves (las de un punto). */
-const nodosDeClaves = (claves) => (claves || []).flatMap((k) => nodosDeBloques(bloquesDe(k)));
+const nodosDeClaves = (claves, E) => (claves || []).flatMap((k) => nodosDeBloques(bloquesDe(k), E));
 
-/** Las líneas de un campo de texto (la aplicación, la conclusión), cuyas
- *  frases van separadas por una línea en blanco desde el 2 nov 2026. */
-const nodosDeCampo = (texto) => nodosDeBloques(bloquesDe(texto || ''));
+/**
+ * Las líneas de un campo de texto: la aplicación y la conclusión.
+ *
+ * Pasa por `textoAClaves`, que es el mismo troceador del `textarea` de las
+ * palabras clave, y con eso el campo se convierte en **la misma lista** que
+ * todo lo demás de la cartilla: una línea por renglón escrito, con su guion.
+ *
+ * Antes iba por `bloquesDe`, que es el lector de los campos de la predicación,
+ * y allí un salto simple NO abre párrafo (ver la trampa 67). Eso es correcto
+ * para un texto que se lee de corrido y era un error aquí: una conclusión
+ * escrita a mano en seis renglones salía impresa como **un solo párrafo con un
+ * solo guion delante**, y los renglones segundo a sexto, sin él, no se
+ * distinguían de una frase partida. El propietario lo arregló por su cuenta
+ * escribiéndose los guiones a mano, y entonces el primero salía doble.
+ *
+ * `textoAClaves` se come de paso esos guiones escritos a mano, así que las dos
+ * formas de escribirlo —con viñeta y sin ella— dan lo mismo impreso.
+ */
+const nodosDeCampo = (texto, E) => nodosDeClaves(textoAClaves(texto || ''), E);
 
 /**
  * El titular de una sección de la cartilla.
@@ -962,12 +1052,12 @@ const nodosDeCampo = (texto) => nodosDeBloques(bloquesDe(texto || ''));
  * más». Sin número, eso sí: en homilética la conclusión no es una división
  * del texto, y numerarla diría algo que no es verdad.
  */
-const titularDeSchita = (texto) => ({
+const titularDeSchita = (texto, E = ESCALA_NATURAL) => ({
   text: texto,
-  fontSize: T.schitaPunto,
+  fontSize: E.punto,
   bold: true,
   color: ACENTO,
-  margin: [0, 9, 0, 3],
+  margin: [0, E.m(9), 0, E.m(3)],
 });
 
 /**
@@ -989,12 +1079,15 @@ const titularDeSchita = (texto) => ({
  */
 const seccionDeSchita = (titular, lineas) => [
   // El titular se marca para que el reparto no lo deje solo al pie de una
-  // columna: es el «keep-with-next» que pdfmake no tiene.
+  // columna: es el «keep-with-next» que pdfmake no tiene. Los rótulos que
+  // vengan entre las líneas ya traen la misma marca puesta por
+  // `nodosDeBloques`.
   { nodo: titular, titular: true },
-  ...lineas.map((nodo) => ({ nodo })),
+  ...lineas,
 ];
 
-export const definirSchita = (sermon, esquema, etiquetas = {}) => {
+/** Compone la cartilla entera con una escala dada. */
+const componerSchita = (sermon, esquema, etiquetas, E) => {
   const o = normalizeOutline(esquema);
   const e = { intro: 'INTRODUCERE', application: 'APLICAȚIE', conclusion: 'ÎNCHEIERE', ...etiquetas };
 
@@ -1007,24 +1100,24 @@ export const definirSchita = (sermon, esquema, etiquetas = {}) => {
   // cartilla, y a la izquierda se leía como la primera línea de la lista.
   suelto({
     text: sermon.title || '',
-    fontSize: T.schitaTitulo,
+    fontSize: E.titulo,
     bold: true,
     alignment: 'center',
-    margin: [0, 0, 0, 2],
+    margin: [0, 0, 0, E.m(2)],
   });
   if (sermon.reference) {
-    suelto({ text: sermon.reference, fontSize: T.schitaNota, color: ACENTO, bold: true, alignment: 'center' });
+    suelto({ text: sermon.reference, fontSize: E.nota, color: ACENTO, bold: true, alignment: 'center' });
   }
   if (o.idea) {
     suelto({
       // La idea puede traer negrita: la schiță se retoca a mano antes de
       // predicar, así que cualquiera de sus campos puede llevar una `*marca*`.
       text: runsDeTexto(o.idea),
-      fontSize: T.schitaClave,
+      fontSize: E.clave,
       italics: true,
       color: GRIS,
       alignment: 'center',
-      margin: [0, 5, 0, 7],
+      margin: [0, E.m(5), 0, E.m(7)],
     });
   }
 
@@ -1032,14 +1125,18 @@ export const definirSchita = (sermon, esquema, etiquetas = {}) => {
   // conclusión: así la cartilla entera se recorre por titulares azules y no
   // hay un bloque suelto al principio. Es el mismo orden del folio.
   if ((o.intro || []).length) {
-    trozos.push(...seccionDeSchita(titularDeSchita(e.intro), nodosDeClaves(o.intro)));
+    trozos.push(...seccionDeSchita(titularDeSchita(e.intro, E), nodosDeClaves(o.intro, E)));
   }
 
   // La transición va entera y en negrita, sin el guion de las demás líneas: el
   // resto de la schiță son recortes que se miran de reojo, y ésta es la única
   // frase que se lee tal cual está escrita.
   if (o.transition) {
-    suelto({ text: runsDeTexto(o.transition, { bold: true }), fontSize: T.schitaClave, margin: [0, 5, 0, 3] });
+    suelto({
+      text: runsDeTexto(o.transition, { bold: true }),
+      fontSize: E.clave,
+      margin: [0, E.m(5), 0, E.m(3)],
+    });
   }
 
   o.points.forEach((p, i) => {
@@ -1050,16 +1147,20 @@ export const definirSchita = (sermon, esquema, etiquetas = {}) => {
     // 2026 traen el arranque del versículo, así que son citas con su barra y
     // no una tira de etiquetas pegadas con puntos medios. En papel no se puede
     // tocar una referencia para abrirla — si el texto no está aquí, no está.
-    const lineas = [...nodosDeClaves(p.keywords), ...nodosDeClaves(p.refs)];
-    trozos.push(...seccionDeSchita(titularDeSchita(`${i + 1}. ${quitarMarcas(p.title)}`), lineas));
+    const lineas = [...nodosDeClaves(p.keywords, E), ...nodosDeClaves(p.refs, E)];
+    trozos.push(...seccionDeSchita(titularDeSchita(`${i + 1}. ${quitarMarcas(p.title)}`, E), lineas));
   });
 
   // La aplicación y la conclusión son secciones como las demás: mismo titular,
   // mismas líneas, misma regla de recorte. Antes llevaban una etiqueta gris
   // diminuta y su contenido salía como un párrafo corrido de doce frases, que
   // desde el atril no se lee.
-  if (o.application) trozos.push(...seccionDeSchita(titularDeSchita(e.application), nodosDeCampo(o.application)));
-  if (o.conclusion) trozos.push(...seccionDeSchita(titularDeSchita(e.conclusion), nodosDeCampo(o.conclusion)));
+  if (o.application) {
+    trozos.push(...seccionDeSchita(titularDeSchita(e.application, E), nodosDeCampo(o.application, E)));
+  }
+  if (o.conclusion) {
+    trozos.push(...seccionDeSchita(titularDeSchita(e.conclusion, E), nodosDeCampo(o.conclusion, E)));
+  }
 
   // ── Reparto en caras ──
   //
@@ -1077,12 +1178,13 @@ export const definirSchita = (sermon, esquema, etiquetas = {}) => {
   let altoCara = 0;
   for (let i = 0; i < trozos.length; i++) {
     const { nodo, titular } = trozos[i];
-    const alto = altoDeSchita(nodo);
+    const alto = altoDeSchita(nodo, ANCHO_COLUMNA_SCHITA, E.clave);
 
     // Un titular no se queda solo al pie de una columna: si no caben él y al
     // menos su primera línea, se empieza cara. Es el «keep-with-next» que
     // pdfmake no tiene, el mismo de `seccion()` en el folio.
-    const conSuPrimera = titular && trozos[i + 1] ? alto + altoDeSchita(trozos[i + 1].nodo) : alto;
+    const conSuPrimera =
+      titular && trozos[i + 1] ? alto + altoDeSchita(trozos[i + 1].nodo, ANCHO_COLUMNA_SCHITA, E.clave) : alto;
 
     if (altoCara && altoCara + conSuPrimera > ALTO_CARA) {
       caras.push([]);
@@ -1111,14 +1213,14 @@ export const definirSchita = (sermon, esquema, etiquetas = {}) => {
     ...(i > 0 ? { pageBreak: 'before' } : {}),
   }));
 
-  return {
+  const definicion = {
     pageSize: 'A4',
     pageOrientation: 'landscape',
     // Abajo hace falta algo más que el margen: el pie de pdfmake se dibuja
     // DENTRO de esa banda, y con 14 pt el número se montaría sobre la última
     // línea del texto.
     pageMargins: [MARGEN_SCHITA, MARGEN_SCHITA, MARGEN_SCHITA, MARGEN_SCHITA + 12],
-    defaultStyle: { font: SERIF, fontSize: T.schitaClave, color: TINTA },
+    defaultStyle: { font: SERIF, fontSize: E.clave, color: TINTA },
     content,
     // La línea del medio. Ya no marca un doblez —la cartilla no se dobla—,
     // pero sigue haciendo falta: separa las dos columnas, que a 15 pt y con
@@ -1169,12 +1271,35 @@ export const definirSchita = (sermon, esquema, etiquetas = {}) => {
           { text: '', width: CANAL_SCHITA },
           { text: numero(pagina * 2), alignment: 'right', width: ANCHO_COLUMNA_SCHITA, bold: true },
         ],
-        fontSize: T.schitaNota - 1.5,
+        fontSize: E.nota - 1.5,
         color: GRIS,
         margin: [MARGEN_SCHITA, 4, MARGEN_SCHITA, 0],
       };
     },
   };
+
+  return { definicion, caras: caras.length };
+};
+
+/**
+ * La cartilla, con la letra que haga falta para no gastar una hoja de más.
+ *
+ * Ver `AJUSTES`: se compone a tamaño natural, se cuentan las hojas y sólo si
+ * apretando se ahorra una entera se vuelve a componer más pequeño. Si ningún
+ * ajuste llega, se devuelve la primera — encoger sin ahorrar hoja es perder
+ * legibilidad a cambio de nada.
+ */
+export const definirSchita = (sermon, esquema, etiquetas = {}) => {
+  const hojas = (caras) => Math.ceil(caras / CARAS_POR_HOJA);
+  const natural = componerSchita(sermon, esquema, etiquetas, ESCALA_NATURAL);
+  if (hojas(natural.caras) <= 1) return natural.definicion;
+
+  const objetivo = (hojas(natural.caras) - 1) * CARAS_POR_HOJA;
+  for (const ajuste of AJUSTES.slice(1)) {
+    const intento = componerSchita(sermon, esquema, etiquetas, escalaDe(ajuste));
+    if (intento.caras <= objetivo) return intento.definicion;
+  }
+  return natural.definicion;
 };
 
 // ── API ───────────────────────────────────────────────────────────────────

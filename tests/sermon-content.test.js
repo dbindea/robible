@@ -653,15 +653,31 @@ test('los subpuntos salen siempre, antes que el desarrollo del punto', () => {
 // ── Citas insertadas en la schiță ────────────────────────
 
 test('citasDe deja la cita COMO CITA, con la referencia y el arranque del versículo', () => {
-  // Mismo recorte que cualquier otra frase (8-10 palabras) desde el 2 nov
-  // 2026: con cinco, el predicador no reconocía el versículo de un vistazo.
-  // La coma de «lumea,» se va con el corte: «lumea,…» se lee como un borrón.
+  // Desde el 12 dic 2026 la cita no se mide en palabras sino en lo que cabe en
+  // UN renglón impreso, referencia incluida (`CARACTERES_CITA`): va dos puntos
+  // por debajo del resto, así que con ocho palabras fijas desperdiciaba media
+  // línea. La coma de «lumea,» se va con el corte: «lumea,…» se lee como un
+  // borrón.
   //
   // Y sale con la sintaxis de cita, no como `*ref* texto`: es lo que hace que
   // la pinten con su barra vertical azul el Modo Amvon, el PDF de la schiță y
   // la pantalla, sin una rama por sitio.
   const t = 'Textul spune că {{Ioan 3:16|Fiindcă atât de mult a iubit Dumnezeu lumea, că a dat pe singurul Lui Fiu}}.';
-  assert.deepEqual(citasDe(t), ['{{Ioan 3:16|Fiindcă atât de mult a iubit Dumnezeu lumea…}}']);
+  assert.deepEqual(citasDe(t), ['{{Ioan 3:16|Fiindcă atât de mult a iubit Dumnezeu lumea, că a dat pe…}}']);
+});
+
+test('el renglón de una cita no crece con la referencia: lo que sobra se recorta', () => {
+  // Lo que se reparte es el renglón entero, así que una referencia larga deja
+  // menos sitio para el versículo. Si no, «1 Corinteni 15:3-5» se derramaba a
+  // una segunda línea y la cita gastaba el doble en un documento cuyas caras
+  // van medidas al punto.
+  const verso = 'Cuvântul lui Dumnezeu este viu şi lucrător, mai tăietor decât orice sabie cu două tăişuri';
+  const [corta] = citasDe(`{{Ioan 1:1|${verso}}}`);
+  const [larga] = citasDe(`{{Faptele Apostolilor 2:38|${verso}}}`);
+
+  assert.ok(corta.length >= larga.length, `la referencia larga tiene que dejar menos texto: ${larga}`);
+  // Y las dos líneas acaban midiendo casi lo mismo impresas.
+  assert.ok(Math.abs(corta.length - larga.length) <= 10, `${corta}\n${larga}`);
 });
 
 test('citasDe no recorta un versículo ya corto', () => {
@@ -810,10 +826,51 @@ test('una referencia de apoyo lleva el arranque del versículo, con la misma reg
   };
 
   const [largo, corto] = generateOutline(c).points[0].refs;
-  // Ocho palabras y puntos suspensivos cuando sobra texto…
-  assert.equal(largo, '{{Luca 6:46|De ce-Mi ziceţi: Doamne, Doamne, şi nu faceţi…}}');
-  // …y entero cuando cabe, sin puntos suspensivos que no significan nada.
+  // Lo que cabe en el renglón; aquí entra entero por los pelos.
+  assert.equal(largo, '{{Luca 6:46|De ce-Mi ziceţi: Doamne, Doamne, şi nu faceţi ce spun Eu?}}');
+  // …y sin puntos suspensivos que no significan nada cuando sobra sitio.
   assert.equal(corto, '{{Ioan 11:35|Isus plângea}}');
+});
+
+test('un versículo escrito a mano con su referencia marcada sale como cita', () => {
+  // El predicador no siempre usa «+ Referință»: escribe «*Romani 12:2* Să nu
+  // vă potriviţi…» dentro del campo. Hasta el 12 dic 2026 esa línea llegaba al
+  // atril convertida en la referencia PELADA —la marca abre la frase, así que
+  // el arranque queda vacío y la regla devolvía sólo lo marcado— y el
+  // predicador tenía delante un código sin una palabra de lo que dice.
+  const c = emptyContent();
+  const p = newPoint('Punct');
+  c.structure.push(p);
+  c.development[p.id] = {
+    explain: '*Romani 12:2* Să nu vă potriviţi chipului veacului acestuia, ci să vă prefaceţi, prin înnoirea minţii',
+    illustrate: '',
+    apply: '',
+    refs: [],
+  };
+
+  assert.deepEqual(generateOutline(c).points[0].keywords, [
+    '{{Romani 12:2|Să nu vă potriviţi chipului veacului acestuia, ci să vă…}}',
+  ]);
+});
+
+test('una marca que no es una referencia sigue siendo una marca', () => {
+  // El reconocedor tiene que dejar en paz lo que de verdad es un énfasis, que
+  // es la inmensa mayoría de lo que se marca. Si se equivoca, una palabra
+  // destacada aparece en el púlpito con la barra azul de un versículo.
+  const linea = (explain) => {
+    const c = emptyContent();
+    const p = newPoint('Punct');
+    c.structure.push(p);
+    c.development[p.id] = { explain, illustrate: '', apply: '', refs: [] };
+    return generateOutline(c).points[0].keywords[0];
+  };
+
+  assert.equal(linea('*Isaia 53 sacrificiul* este ceea ce vedem'), '*Isaia 53 sacrificiul*');
+  assert.equal(linea('*400 ani* de tăcere a lui Dumnezeu'), '*400 ani*');
+  assert.equal(linea('*LOGOS* este numele grecesc al Cuvântului'), '*LOGOS*');
+  // Y una referencia que NO abre la frase es una referencia citada de pasada,
+  // no el versículo que se va a leer.
+  assert.equal(linea('Textul de azi este *Ioan 1:1-14*'), 'Textul de azi este *Ioan 1:1-14*');
 });
 
 test('el Modo Amvon puede sacar la etiqueta pelada de una referencia', () => {
