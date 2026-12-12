@@ -553,6 +553,8 @@
       "delete_public_warning": "It is published: any link you have shared will stop working.",
       "required": "required",
       "rename": "Rename sermon",
+      "rename_point": "Rename point",
+      "rename_subpoint": "Rename subpoint",
       "title_required": "The sermon needs a title.",
       "notes": "Working notes",
       "notes_help": "Thoughts, verses that come to mind, illustrations, anything — before you know what sermon will come out of it. It stays yours: it never reaches the sermon, the PDF or the public page.",

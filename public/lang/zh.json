@@ -553,6 +553,8 @@
       "delete_public_warning": "这篇讲章已发布：你分享出去的链接将失效。",
       "required": "必填",
       "rename": "重命名讲章",
+      "rename_point": "重命名要点",
+      "rename_subpoint": "重命名次要点",
       "title_required": "讲章需要一个标题。",
       "notes": "工作笔记",
       "notes_help": "想法、忽然想起的经文、例证，什么都可以 — 在你还不知道会讲出怎样一篇道之前。这些只属于你：不会进入讲章、PDF 或公开页面。",

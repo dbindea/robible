@@ -553,6 +553,8 @@
       "delete_public_warning": "Este publicată: linkul pe care l-ai împărțit va înceta să funcționeze.",
       "required": "obligatoriu",
       "rename": "Redenumește predica",
+      "rename_point": "Redenumește punctul",
+      "rename_subpoint": "Redenumește subpunctul",
       "title_required": "Predica are nevoie de un titlu.",
       "notes": "Notițe de lucru",
       "notes_help": "Gânduri, versete care îți vin în minte, ilustrații, orice — înainte de a ști ce predică va ieși. Rămâne al tău: nu intră în predică, în PDF sau în pagina publică.",

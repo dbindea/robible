@@ -22,6 +22,13 @@
   export let content = null;
   export let paso = '';
   export let referencia = '';
+  /**
+   * Apartados que NO hay que repetir aquí porque la pantalla ya los enseña por
+   * su cuenta. Hoy sólo lo usa DEZVOLTARE, que saca la idea omiletică a una
+   * banda propia arriba del todo: con los dos puestos, la misma frase salía
+   * dos veces a cinco centímetros de distancia.
+   */
+  export let omitir = [];
 
   const CLAVE = 'robible:sermons:recap-open';
 
@@ -75,7 +82,7 @@
           .filter((k) => lleno(content.context?.[k]))
           .map((k) => ({ clave: `ctx_${k}`, valor: content.context[k] }))
       : []),
-  ];
+  ].filter((a) => !omitir.includes(a.clave));
 
   // Las palabras que marcó en el texto: en STRUCTURĂ son la materia prima de
   // los títulos de las divisiones.
