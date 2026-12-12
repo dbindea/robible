@@ -553,6 +553,8 @@
       "delete_public_warning": "It is published: any link you have shared will stop working.",
       "required": "required",
       "rename": "Rename sermon",
+      "rename_point": "Rename point",
+      "rename_subpoint": "Rename subpoint",
       "title_required": "The sermon needs a title.",
       "notes": "Working notes",
       "notes_help": "Thoughts, verses that come to mind, illustrations, anything — before you know what sermon will come out of it. It stays yours: it never reaches the sermon, the PDF or the public page.",
@@ -614,7 +616,7 @@
         "share": "Share this sermon",
         "copied": "Link copied"
       },
-      "print_outline_hint": "Fold in half along the short edge. If the PDF has more than one page, print double-sided flipping on the short edge and nest the sheets one inside the other.",
+      "print_outline_hint": "Print double-sided, flipping on the short edge. Each sheet gives four faces, numbered in reading order; cut along the dotted line if you prefer half-sheets.",
       "idea_exegetical": "Exegetical idea",
       "idea_exegetical_help": "What did the text say to its original recipients? The subject + what is said about it.",
       "outline_intro": "Introduction (ideas)",

@@ -502,6 +502,25 @@ const PALABRAS_CORTE = 8;
 const PALABRAS_ENTERA = 10;
 const PALABRAS_ARRANQUE = 5;
 
+// Una cita no se recorta por palabras, sino por lo que cabe en UN RENGLÓN de la
+// cartilla impresa, referencia incluida. El motivo es que una cita se mide con
+// otra vara: va dos puntos por debajo de las ideas (`T.schitaCita`), así que en
+// el mismo ancho le caben más palabras, y la referencia que la encabeza puede
+// ocupar seis caracteres («Ioan 1») o diecisiete («1 Corinteni 15:3-5»). Con un
+// número fijo de palabras, la cita corta desaprovechaba media línea y la larga
+// se derramaba a la siguiente — que es justo lo que no puede pasar en un
+// documento que se reparte en caras medidas.
+//
+// 68 sale de la columna: 392 pt de ancho a 13 pt de cuerpo, y en Tinos un
+// carácter mide 0,41 em (ver `EM_CARACTER` en `sermon-pdf.service.js`). Es un
+// tope PRUDENTE: cuando el ajuste automático encoge la letra para que la
+// cartilla quepa en una hoja, la columna no cambia de ancho, así que caben más
+// caracteres, nunca menos.
+const CARACTERES_CITA = 68;
+// Por corto que sea el hueco que deje la referencia, una cita con dos palabras
+// no dice nada. Antes que eso, que se pase del renglón.
+const PALABRAS_CITA_MINIMAS = 4;
+
 // Lo que cuenta como palabra: un signo de puntuación suelto no es una palabra
 // que se haya dejado fuera, y contarlo ponía unos puntos suspensivos de más al
 // final de cualquier frase marcada.
@@ -519,10 +538,29 @@ const recortar = (palabras, n) =>
     .join(' ')
     .replace(/[,;:·—–-]+$/, '');
 
+/** Las palabras que caben enteras en `tope` caracteres, con sus puntos
+ *  suspensivos si se queda alguna fuera. */
+const recorteACaracteres = (palabras, tope) => {
+  const todo = palabras.join(' ');
+  if (todo.length <= tope) return todo;
+  let n = 0;
+  let largo = 0;
+  // Una palabra entra si, contando el espacio que la separa de la anterior y
+  // los puntos suspensivos del final, no se pasa del tope.
+  while (n < palabras.length && largo + (n ? 1 : 0) + palabras[n].length + 1 <= tope) {
+    largo += (n ? 1 : 0) + palabras[n].length;
+    n += 1;
+  }
+  return `${recortar(palabras, Math.max(PALABRAS_CITA_MINIMAS, n))}…`;
+};
+
 /**
  * Resume una frase para el púlpito, con la regla de arriba.
+ *
+ * `caracteres` cambia la vara de medir de palabras a renglón impreso: lo usa
+ * `lineaDeCita` y sólo él (ver `CARACTERES_CITA`).
  */
-const resumenDeFrase = (frase) => {
+const resumenDeFrase = (frase, caracteres = 0) => {
   const limpio = String(frase || '').trim();
   if (!limpio) return '';
 
@@ -530,6 +568,7 @@ const resumenDeFrase = (frase) => {
   if (!marcas.length) {
     const palabras = palabrasDe(quitarMarcas(limpio));
     if (!palabras.length) return '';
+    if (caracteres) return recorteACaracteres(palabras, caracteres);
     if (palabras.length <= PALABRAS_ENTERA) return palabras.join(' ');
     return `${recortar(palabras, PALABRAS_CORTE)}…`;
   }
@@ -611,8 +650,48 @@ const frasesDe = (texto) => {
 const lineaDeCita = (label, texto) => {
   const sinLlaves = (s) => String(s || '').replace(/[{}]/g, '');
   const ref = sinLlaves(label).replace(/\|/g, ' ').trim();
-  const resumen = sinLlaves(resumenDeFrase(texto)).trim();
+  // El presupuesto es el renglón MENOS la referencia y el espacio que la separa
+  // del texto: una cita de «1 Corinteni 15:3-5» se queda con menos palabras que
+  // una de «Ioan 1», y las dos acaban midiendo lo mismo impresas.
+  const resumen = sinLlaves(resumenDeFrase(texto, Math.max(24, CARACTERES_CITA - ref.length - 1))).trim();
   return resumen ? `{{${ref}|${resumen}}}` : `*${ref}*`;
+};
+
+// ── Una referencia escrita a mano ─────────────────────────
+//
+// El predicador no siempre inserta el versículo con «+ Referință»: escribe
+// «*Romani 12:2* Să nu vă potriviţi chipului veacului acestuia…» dentro del
+// campo, que es lo natural si se está copiando de otro sitio. Hasta el 12 dic
+// 2026 esa línea llegaba al atril convertida en la referencia PELADA y nada
+// más: la marca abre la frase, así que el arranque de `resumenDeFrase` queda
+// vacío y la regla devuelve sólo lo marcado. El predicador tenía delante
+// «Romani 12:2» sin una palabra de lo que dice, que en papel no se puede tocar
+// para abrirlo.
+//
+// Reconocida la referencia, la línea se escribe con la sintaxis de cita y a
+// partir de ahí la pintan igual el Modo Amvon, el PDF y la pantalla: barra
+// azul, referencia en negrita y el arranque del versículo detrás, en un
+// renglón. Es lo mismo que hace `lineaDeCita` con una cita insertada — la
+// sintaxis transporta el formato (ver la trampa 70), y por eso esto no añade
+// una rama a ningún pintor.
+//
+// Qué cuenta como referencia: de uno a cuatro nombres de libro —con el ordinal
+// delante si lo lleva («1 Ioan»)— y un número de capítulo, con su versículo o
+// su rango opcionales. Lo que NO: cualquier marca que acabe en palabra
+// («*Isaia 53 sacrificiul*», «*400 ani*», «*sa facem om dupa chipul Nostru*»),
+// que es la inmensa mayoría de lo que se marca.
+const REFERENCIA = /^(?:[1-5]\s+)?\p{L}[\p{L}.'’-]*(?:\s+\p{L}[\p{L}.'’-]*){0,3}\s+\d{1,3}(?::\d{1,3}(?:\s*[-–]\s*\d{1,3})?)?$/u;
+
+// Una marca que ABRE la frase, con texto detrás. Al principio y no en cualquier
+// sitio: «Textul de hoy es… *Ioan 1:1-14*» es un énfasis, no una cita.
+const MARCA_INICIAL = /^\*([^*\n]+)\*\s*([\s\S]+)$/;
+
+/** Una frase de schiță: cita si está escrita como tal, resumen si no. */
+const lineaDeFrase = (frase) => {
+  const limpio = String(frase || '').trim();
+  const m = MARCA_INICIAL.exec(limpio);
+  if (m && REFERENCIA.test(m[1].trim()) && /\p{L}/u.test(m[2])) return lineaDeCita(m[1], m[2]);
+  return resumenDeFrase(limpio);
 };
 
 /**
@@ -668,7 +747,7 @@ const fraseClaves = (texto) => {
     let desde = 0;
     const añadirFrases = (trozo) => {
       for (const frase of frasesDe(trozo)) {
-        const linea = resumenDeFrase(frase);
+        const linea = lineaDeFrase(frase);
         if (linea) salida.push(linea);
       }
     };

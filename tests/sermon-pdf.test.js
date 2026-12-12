@@ -650,8 +650,12 @@ test('una schiță larguísima crece en hojas sin perder el orden ni un punto', 
   // ocupa varias hojas. Lo que no puede pasar es que se pierda un punto por el
   // camino —el reparto reserva caras para los que no caben en una— ni que el
   // orden se rompa al crecer.
-  const paginas = caras(esquemaDe(16, 6));
-  assert.ok(paginas.length >= 4, `16 puntos de 6 claves necesitan varias hojas, salen ${paginas.length}`);
+  //
+  // Cuántas hojas salen ya no se comprueba aquí: desde el ajuste automático
+  // (ver `AJUSTES`) depende de si encogiendo se ahorra una, y eso tiene sus
+  // propios tests más abajo.
+  const paginas = caras(esquemaDe(16, 60));
+  assert.ok(paginas.length >= 4, `16 puntos de 60 claves necesitan varias hojas, salen ${paginas.length}`);
 
   const numeros = paginas.flat(2);
   assert.deepEqual(
@@ -946,4 +950,117 @@ test('las caras se llenan: una schiță normal no gasta hojas de más', () => {
   // calibrado. El número no es sagrado —cambiar un tamaño lo mueve— pero si
   // vuelve a 10 es que alguien ha devuelto el estimador a contar de más.
   assert.ok(caras <= 8, `la cartilla vuelve a desperdiciar media columna por cara: ${caras} caras`);
+});
+
+// ── El campo de texto de la cartilla es una LISTA ──────────────────────────
+
+/** Las líneas con guion de una cartilla, ya en texto plano. */
+const lineasConGuion = (definicion) => {
+  const salida = [];
+  const recorrer = (n) => {
+    if (Array.isArray(n)) return n.forEach(recorrer);
+    if (!n || typeof n !== 'object') return;
+    if (n.stack) return recorrer(n.stack);
+    if (n.columns) return recorrer(n.columns);
+    if (Array.isArray(n.text) && n.text[0] === '- ') {
+      salida.push(n.text.map((t) => (typeof t === 'string' ? t : t.text || '')).join(''));
+    }
+  };
+  recorrer(definicion.content);
+  return salida;
+};
+
+test('la conclusión sale con un guion por renglón, como el resto de la cartilla', () => {
+  // La aplicación y la conclusión son los dos únicos campos de la schiță que
+  // se guardan como CADENA y no como lista, y hasta el 12 dic 2026 se leían
+  // con `bloquesDe`, donde un salto simple no abre párrafo (trampa 67). Una
+  // conclusión escrita a mano en varios renglones salía impresa como un solo
+  // párrafo con UN guion delante, y del segundo en adelante no se distinguían
+  // de una frase partida. El propietario lo vio impreso y lo arregló
+  // escribiéndose los guiones él, con lo que el primero salía doble.
+  const esquema = {
+    points: [{ id: 'p0', title: 'PUNCT', keywords: ['O frază'], refs: [] }],
+    conclusion: ['Prima concluzie', '- A doua, cu guion escrito a mano', 'A treia'].join('\n'),
+  };
+
+  const lineas = lineasConGuion(definirSchita(SERMON, esquema, {}));
+  assert.ok(lineas.includes('- Prima concluzie'), `falta la primera: ${lineas.join(' | ')}`);
+  assert.ok(lineas.includes('- A treia'), `la tercera se quedó dentro del párrafo: ${lineas.join(' | ')}`);
+  // Y el guion que escribió el predicador no se suma al de la cartilla.
+  assert.ok(
+    !lineas.some((l) => l.startsWith('- - ')),
+    `un renglón sale con el guion doblado: ${lineas.join(' | ')}`,
+  );
+});
+
+// ── La cartilla de una sola hoja ───────────────────────────────────────────
+
+/** El cuerpo y el interlineado con los que salió la cartilla. */
+const ajusteDe = (definicion) => {
+  let encontrada = null;
+  const recorrer = (n) => {
+    if (encontrada) return;
+    if (Array.isArray(n)) return n.forEach(recorrer);
+    if (!n || typeof n !== 'object') return;
+    if (n.stack) return recorrer(n.stack);
+    if (n.columns) return recorrer(n.columns);
+    if (Array.isArray(n.text) && n.text[0] === '- ') encontrada = n;
+  };
+  recorrer(definicion.content);
+  return { cuerpo: definicion.defaultStyle.fontSize, interlinea: encontrada?.lineHeight };
+};
+
+const hojasDe = (definicion) => Math.ceil(definicion.content.length / 2);
+
+test('una cartilla que ya cabe en una hoja no encoge ni un punto', () => {
+  // El cuerpo de 15 pt se midió desde el atril, a 70 cm y levantando la vista.
+  // No se paga por nada: sólo cuando apretando se ahorra una hoja entera.
+  const { cuerpo, interlinea } = ajusteDe(definirSchita(SERMON, esquemaDe(2, 4), {}));
+  assert.equal(cuerpo, 15);
+  assert.equal(interlinea, 1.25);
+});
+
+test('la cartilla encoge lo justo para no gastar una hoja de más', () => {
+  // Ocho puntos de doce líneas se iban a seis caras, o sea dos hojas con la
+  // segunda a medias. Lo pidió el propietario el 12 dic 2026 con la primera
+  // schiță larga ya impresa: «la idea es que ocupe sólo 2 páginas».
+  const definicion = definirSchita(SERMON, esquemaDe(8, 12), {});
+  const { cuerpo, interlinea } = ajusteDe(definicion);
+
+  assert.equal(hojasDe(definicion), 1, 'ocho puntos tienen que caber en una hoja');
+  assert.ok(cuerpo < 15, 'para eso hace falta encoger');
+  assert.ok(interlinea < 1.25, 'y el aire se aprieta antes que la letra');
+});
+
+test('el aire se aprieta ANTES que la letra', () => {
+  // Un renglón más junto se sigue reconociendo de lejos; una letra más pequeña
+  // no. Seis puntos de doce líneas caben en una hoja sin tocar el cuerpo.
+  const { cuerpo, interlinea } = ajusteDe(definirSchita(SERMON, esquemaDe(6, 12), {}));
+  assert.equal(cuerpo, 15, 'esta cabe apretando sólo el aire');
+  assert.ok(interlinea < 1.25);
+});
+
+test('no se encoge cuando apretar no ahorraría ninguna hoja', () => {
+  // Diez puntos de catorce líneas no llegan a cuatro caras ni en el ajuste más
+  // apretado: son dos hojas se mire como se mire, así que encoger sería perder
+  // legibilidad a cambio de nada.
+  const definicion = definirSchita(SERMON, esquemaDe(10, 14), {});
+  assert.equal(hojasDe(definicion), 2);
+  assert.equal(ajusteDe(definicion).cuerpo, 15, 'sin hoja que ahorrar, la letra no se toca');
+});
+
+test('el cuerpo de la cartilla nunca baja del suelo legible', () => {
+  // 11,4 pt es el suelo: por debajo se entra en el tamaño que el propietario ya
+  // rechazó una vez —«a 11 pt había que buscar la línea»— y entonces vale más
+  // la pena gastar la hoja.
+  for (const [puntos, claves] of [
+    [16, 6],
+    [16, 12],
+    [24, 10],
+    [40, 20],
+  ]) {
+    const { cuerpo } = ajusteDe(definirSchita(SERMON, esquemaDe(puntos, claves), {}));
+    assert.ok(cuerpo >= 11.4, `${puntos}×${claves} salió a ${cuerpo} pt, por debajo del suelo`);
+    assert.ok(cuerpo <= 15, `${puntos}×${claves} salió a ${cuerpo} pt: la cartilla no crece nunca`);
+  }
 });

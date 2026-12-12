@@ -18,7 +18,12 @@
   import { onDestroy, onMount } from 'svelte';
   import { _ } from '../../services/i18n.service';
   import { sermonsStore } from '../../store/sermonsStore';
-  import { etiquetaDeReferencia, normalizeOutline, quitarMarcas } from '../../services/sermon-content.service';
+  import {
+    etiquetaDeReferencia,
+    normalizeOutline,
+    quitarMarcas,
+    textoAClaves,
+  } from '../../services/sermon-content.service';
   import { navegarA } from '../../services/navigation.service';
   import TextoFormateado from '../../components/TextoFormateado.svelte';
   import {
@@ -355,8 +360,15 @@
           <h2 class="amvon__titular amvon__titular--seccion">{$_('app.sermons.outline_application')}</h2>
           <!-- La aplicación sale del propósito y desde el 2 nov 2026 pasa por
                la misma regla que el resto: puede traer negrita y citas, así
-               que aquí tampoco puede ir como texto plano. -->
-          <p class="amvon__linea"><TextoFormateado texto={outline.application} /></p>
+               que aquí tampoco puede ir como texto plano.
+               Y LÍNEA A LÍNEA, con `textoAClaves`, igual que las palabras
+               clave de un punto: en un solo `<p>` toda la sección recibía un
+               único guion y los renglones siguientes no se distinguían de una
+               frase partida. Es el mismo troceo que imprime el PDF — ver
+               `nodosDeCampo` en `sermon-pdf.service.js`. -->
+          {#each textoAClaves(outline.application) as linea, k (k)}
+            <p class="amvon__linea"><TextoFormateado texto={linea} /></p>
+          {/each}
         </div>
       {/if}
 
@@ -364,7 +376,9 @@
         <hr class="amvon__separador" />
         <div class="amvon__bloque">
           <h2 class="amvon__titular amvon__titular--seccion">{$_('app.sermons.conclusion')}</h2>
-          <p class="amvon__linea"><TextoFormateado texto={outline.conclusion} /></p>
+          {#each textoAClaves(outline.conclusion) as linea, k (k)}
+            <p class="amvon__linea"><TextoFormateado texto={linea} /></p>
+          {/each}
         </div>
       {/if}
 

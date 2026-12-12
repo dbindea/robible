@@ -673,6 +673,74 @@
     }
   };
 
+  // ── Nombre del punto, editable desde DEZVOLTARE ───────────────────────────
+  //
+  // El mismo caso que el título de la predicación: el nombre de un punto casi
+  // nunca sobrevive al desarrollo —en Structură se escribe como etiqueta de
+  // trabajo y se afina al redactar lo que cuelga de él— y hasta ahora la única
+  // forma de corregirlo era volver al paso anterior, perdiendo de vista el
+  // texto que había motivado el cambio.
+  //
+  // Se edita el título EN CRUDO, con sus asteriscos: es la misma cadena que
+  // edita Structură, y poner aquí la versión limpia que se lee se habría
+  // llevado por delante las marcas del predicador en cuanto guardara.
+  let editandoNombre = null; // id del punto o subpunto en edición, o null
+  let borradorNombre = '';
+  let inputNombre;
+
+  const editarNombre = async (id, titulo) => {
+    borradorNombre = titulo || '';
+    editandoNombre = id;
+    await tick();
+    inputNombre?.focus();
+    inputNombre?.select();
+  };
+
+  /**
+   * Escribe el nombre en el punto —o en el subpunto— que lleve ese id.
+   *
+   * Los dos viven en `content.structure`, el subpunto dentro de su punto, y
+   * los ids no chocan (`p_` / `s_`): un solo recorrido vale para ambos y así
+   * no hay dos manejadores que puedan divergir.
+   */
+  const escribirNombre = (id, titulo) => {
+    content.structure = content.structure.map((p) => {
+      if (p.id === id) return { ...p, title: titulo };
+      if (!(p.subpoints || []).some((s) => s.id === id)) return p;
+      return { ...p, subpoints: p.subpoints.map((s) => (s.id === id ? { ...s, title: titulo } : s)) };
+    });
+  };
+
+  const guardarNombre = () => {
+    // La misma guarda que `guardarTitulo`: al salir del modo edición Svelte
+    // quita el <input> del DOM y el navegador dispara su `blur`, que vuelve a
+    // entrar aquí. Sin ella, Escape cancelaba y el blur guardaba acto seguido
+    // el borrador recién descartado.
+    if (!editandoNombre) return;
+
+    const id = editandoNombre;
+    editandoNombre = null;
+    // Un nombre vacío se guarda tal cual, como en Structură: la cabecera pasa
+    // a enseñar el texto de ejemplo, así que se ve en el acto y se deshace
+    // volviendo a pulsar el lápiz. No hay nada que perder sin aviso.
+    escribirNombre(id, borradorNombre.trim());
+    guardarContenido();
+  };
+
+  const cancelarNombre = () => {
+    editandoNombre = null;
+  };
+
+  const teclaNombre = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      guardarNombre();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelarNombre();
+    }
+  };
+
   // ── Propoziția de tranziție ───────────────────────────────────────────────
   let areaTransicion;
 
@@ -752,8 +820,17 @@
   // desaparece al parsear— y el cursor saltaría al final en cada tecla.
   // Sólo se sincroniza al abrir o al regenerar, que es cuando el array cambia
   // por debajo.
+  // La aplicación y la conclusión se editan igual que lo demás desde el 12 dic
+  // 2026, con su guion por línea. Antes eran dos `textarea` a pelo sobre una
+  // cadena, y lo que se veía escribiendo no era lo que salía impreso: la
+  // cartilla las trata como una LISTA (ver `nodosDeCampo`), así que una
+  // conclusión escrita en seis renglones salía con un solo guion delante. El
+  // propietario lo arregló escribiéndoselos a mano, y entonces el primero
+  // salía doble.
   let textoClaves = {}; // id de punto → texto del textarea
   let textoIntro = '';
+  let textoAplicacion = '';
+  let textoConclusion = '';
 
   const sincronizarTextos = () => {
     const nuevos = {};
@@ -762,7 +839,14 @@
     });
     textoClaves = nuevos;
     textoIntro = clavesATexto(outline?.intro);
+    textoAplicacion = clavesATexto(textoAClaves(outline?.application));
+    textoConclusion = clavesATexto(textoAClaves(outline?.conclusion));
   };
+
+  /** El campo de vuelta a la cadena que guarda la schiță: una línea por frase,
+   *  separadas por una línea en blanco, que es como las escribe
+   *  `generateOutline`. */
+  const campoDeTexto = (texto) => textoAClaves(texto).join('\n\n');
 
   const crearSchita = async () => {
     // Se genera una sola vez desde la estructura ya escrita. No se regenera
@@ -1384,8 +1468,26 @@
       {:else if paso === 'development'}
         <div class="bloque">
           <h2>{$_('app.sermons.step_development')}</h2>
+
+          <!-- La idea omiletică, a la vista y sin tener que abrir nada. Está
+               en la recapitulación, pero plegada y entre otros ocho apartados,
+               y aquí es de lo único que no se puede perder de vista: cada
+               punto que se escribe debajo tiene que servirla. Se saca a su
+               propia banda —y se quita de la recapitulación, unas líneas más
+               abajo, para no decir lo mismo dos veces en la misma pantalla.
+
+               No es pegajosa aunque la pantalla sea larga: `.bloque` es un
+               grid y el área de un hijo mide exactamente lo que él, así que
+               un `position: sticky` aquí no tendría por dónde viajar. -->
+          {#if (content.idea?.central || '').trim()}
+            <p class="idea-fija">
+              <span class="idea-fija__etiqueta">{$_('app.sermons.idea_central')}</span>
+              <span class="idea-fija__texto">{quitarMarcas(content.idea.central)}</span>
+            </p>
+          {/if}
+
           <Ajutor paso="development" tip={sermon?.type} />
-          <Recapitulare {content} paso="development" {referencia} />
+          <Recapitulare {content} paso="development" {referencia} omitir={['idea_central']} />
           <Notite notes={content.notes} onChange={escribirNota} />
 
           <!-- La INTRODUCCIÓN, que hasta el 15 sep 2026 era un paso propio.
@@ -1467,10 +1569,34 @@
             {#each content.structure as punto, i (punto.id)}
               {@const d = desarrolloDe(punto.id)}
               <div class="punto">
-                <!-- Cabecera de sólo lectura: sin asteriscos. El campo donde
-                     se marcan sigue siendo el input del paso Structură. -->
+                <!-- El nombre se corrige aquí mismo, con el lápiz: es donde se
+                     descubre que no decía lo que tenía que decir. Se LEE
+                     limpio, sin asteriscos, y se EDITA en crudo — la misma
+                     cadena que edita el input del paso Structură. -->
                 <h3 class="punto__nombre">
-                  {i + 1}. {quitarMarcas(punto.title) || $_('app.sermons.point_placeholder')}
+                  <span class="punto__nombre-num">{i + 1}.</span>
+                  {#if editandoNombre === punto.id}
+                    <input
+                      spellcheck="false"
+                      type="text"
+                      class="nombre-editable__campo"
+                      bind:this={inputNombre}
+                      bind:value={borradorNombre}
+                      on:keydown={teclaNombre}
+                      on:blur={guardarNombre}
+                      aria-label={$_('app.sermons.point_placeholder')}
+                    />
+                  {:else}
+                    <button
+                      type="button"
+                      class="nombre-editable"
+                      on:click={() => editarNombre(punto.id, punto.title)}
+                      title={$_('app.sermons.rename_point')}
+                    >
+                      <span>{quitarMarcas(punto.title) || $_('app.sermons.point_placeholder')}</span>
+                      <Icon name="pencil" />
+                    </button>
+                  {/if}
                 </h3>
 
                 <!-- Los subpuntos van PRIMERO, justo después del título: son
@@ -1482,9 +1608,33 @@
                 {#each punto.subpoints || [] as sub, j (sub.id)}
                   {@const ds = desarrolloDe(sub.id)}
                   <div class="subdesarrollo">
+                    <!-- Editable igual que el punto: el lápiz en uno sí y en
+                         el de debajo no sería un hueco que habría que
+                         explicar. -->
                     <h4 class="subdesarrollo__nombre">
-                      {i + 1}.{j + 1}
-                      {quitarMarcas(sub.title) || $_('app.sermons.subpoint_placeholder')}
+                      <span class="punto__nombre-num">{i + 1}.{j + 1}</span>
+                      {#if editandoNombre === sub.id}
+                        <input
+                          spellcheck="false"
+                          type="text"
+                          class="nombre-editable__campo"
+                          bind:this={inputNombre}
+                          bind:value={borradorNombre}
+                          on:keydown={teclaNombre}
+                          on:blur={guardarNombre}
+                          aria-label={$_('app.sermons.subpoint_placeholder')}
+                        />
+                      {:else}
+                        <button
+                          type="button"
+                          class="nombre-editable"
+                          on:click={() => editarNombre(sub.id, sub.title)}
+                          title={$_('app.sermons.rename_subpoint')}
+                        >
+                          <span>{quitarMarcas(sub.title) || $_('app.sermons.subpoint_placeholder')}</span>
+                          <Icon name="pencil" />
+                        </button>
+                      {/if}
                     </h4>
                     <div class="campo">
                       <div class="campo__cabecera">
@@ -1920,13 +2070,36 @@
           </div>
         {/each}
 
+        <!-- Una frase por línea, igual que la introducción y las claves de un
+             punto: así se edita lo mismo que se imprime (ver `campoDeTexto`).
+             El texto es estado propio por el mismo motivo que allí. -->
         <label class="campo">
           <span>{$_('app.sermons.outline_application')}</span>
-          <textarea spellcheck="false" rows="3" bind:value={outline.application} on:input={guardarSchita}></textarea>
+          <small class="campo__pista">{$_('app.sermons.outline_lines_help')}</small>
+          <textarea
+            spellcheck="false"
+            class="campo__lista"
+            rows="3"
+            bind:value={textoAplicacion}
+            on:input={() => {
+              outline.application = campoDeTexto(textoAplicacion);
+              guardarSchita();
+            }}
+          ></textarea>
         </label>
         <label class="campo">
           <span>{$_('app.sermons.conclusion')}</span>
-          <textarea spellcheck="false" rows="3" bind:value={outline.conclusion} on:input={guardarSchita}></textarea>
+          <small class="campo__pista">{$_('app.sermons.outline_lines_help')}</small>
+          <textarea
+            spellcheck="false"
+            class="campo__lista"
+            rows="3"
+            bind:value={textoConclusion}
+            on:input={() => {
+              outline.conclusion = campoDeTexto(textoConclusion);
+              guardarSchita();
+            }}
+          ></textarea>
         </label>
       </div>
 
@@ -2827,6 +3000,45 @@
     border-bottom: 1px solid var(--color-line);
   }
 
+  /* La idea omiletică durante todo el desarrollo.
+     Va en el acento MACIZO y no sobre veladura, que es lo que lleva todo lo
+     demás de esta pantalla: el guía, la recapitulación y el eco de la
+     transición son tres paneles azul claro, y un cuarto se habría leído como
+     uno más de la pila. Es lo único macizo del paso, así que la vista lo
+     encuentra sin buscarlo — que es justo lo que se pedía.
+     Relleno con `--color-accent-solid` porque lleva texto encima: el acento a
+     secas se queda en 3,30:1 y AA pide 4,5:1. */
+  .idea-fija {
+    display: grid;
+    gap: 0.1rem;
+    margin: 0;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-sm);
+    background: var(--color-accent-solid);
+    color: var(--color-on-primary);
+  }
+
+  /* Sin `opacity`, aunque una etiqueta apagada sea lo que pide el ojo: medida
+     sobre el DOM, al 0,78 se quedaba en 4,06 en Lumină y Minimal y en 3,78 en
+     Sepia, y esto es texto pequeño en negrita —AA pide 4,5:1—. A plena tinta da
+     entre 5,12 y 9,80 en las cinco. La jerarquía ya la hacen el cuerpo, las
+     mayúsculas y el interletraje; el color no tenía que añadir nada. */
+  .idea-fija__etiqueta {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: var(--letter-spacing-eyebrow);
+  }
+
+  .idea-fija__texto {
+    font-size: var(--font-size-body);
+    font-weight: 600;
+    line-height: 1.45;
+    /* Se escribe en una sola frase, pero si alguien la parte en dos líneas no
+       se las pega. */
+    white-space: pre-line;
+  }
+
   /* Eco de la frase de transición, que se escribe en STRUCTURĂ.
      Es un recordatorio, no un campo: sin caja de escritura y en cursiva, para
      que nadie intente escribir encima. Se edita en su sitio, no en dos. */
@@ -2957,6 +3169,9 @@
   }
 
   .subdesarrollo__nombre {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3rem;
     margin: 0;
     color: var(--color-ink-soft);
     font-size: var(--font-size-small);
@@ -2999,7 +3214,92 @@
   }
 
   .punto__nombre {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3rem;
     color: var(--color-ink);
+  }
+
+  .punto__nombre-num {
+    flex: 0 0 auto;
+  }
+
+  /* El nombre del punto y el del subpunto se corrigen en su sitio, con el mismo
+     patrón que el título de la predicación: se leen como encabezado y el lápiz
+     es lo único que dice que se pueden tocar. Una sola clase para los dos —cada
+     uno hereda su propio cuerpo con `font: inherit`— para que no se separen al
+     primer retoque.
+
+     No se llama `.punto__…` a propósito: la usa también el subpunto, que vive
+     en `.subdesarrollo`, y un nombre de bloque ajeno es justo lo que la trampa
+     57 de CLAUDE.md pide evitar en este componente. */
+  .nombre-editable {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+    margin: -0.15rem -0.35rem;
+    padding: 0.15rem 0.35rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: text;
+    transition: var(--transition);
+    --icon-size: 0.85em;
+
+    > span {
+      min-width: 0;
+    }
+
+    /* El lápiz apagado hasta que se pasa por encima: presente para quien lo
+       busca, callado para quien está leyendo lo que escribió. */
+    :global(svg) {
+      flex: 0 0 auto;
+      color: var(--color-ink-soft);
+      opacity: 0.5;
+      transition: var(--transition);
+    }
+
+    &:hover,
+    &:focus-visible {
+      border-color: var(--color-line);
+      /* La tarjeta del punto ya va sobre superficie hundida: el realce tiene
+         que ir hacia arriba, no hacia abajo, o no se ve. */
+      background: var(--color-surface);
+
+      :global(svg) {
+        color: var(--color-accent);
+        opacity: 1;
+      }
+    }
+
+    &:focus-visible {
+      outline: none;
+      border-color: var(--color-accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
+    }
+  }
+
+  .nombre-editable__campo {
+    flex: 1 1 8rem;
+    min-width: 0;
+    margin: -0.15rem 0;
+    padding: 0.15rem 0.4rem;
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    /* `font: inherit` sobre el encabezado: el campo tiene el mismo cuerpo y
+       peso que el nombre, así que al pulsar el lápiz no salta nada de sitio. */
+    font: inherit;
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
+    }
   }
 
   .punto__mover {
