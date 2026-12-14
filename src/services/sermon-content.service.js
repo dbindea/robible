@@ -225,7 +225,12 @@ export const estimatedMinutes = (palabras) => Math.max(1, Math.round(palabras / 
 
 // ── Schiță ──────────────────────────────────────────────
 
-export const OUTLINE_VERSION = 1;
+// 2 desde el 14 dic 2026: la aplicación y la conclusión ya no separan sus frases
+// con una línea en blanco, porque una línea en blanco pasó a significar el hueco
+// que el predicador deja a mano. Lo guardado con la 1 se migra al leerlo, en
+// `normalizeOutline` — que es el único sitio que puede distinguir una cosa de la
+// otra, porque el carácter es el mismo.
+export const OUTLINE_VERSION = 2;
 
 export const emptyOutline = () => ({
   version: OUTLINE_VERSION,
@@ -499,13 +504,21 @@ export const etiquetaDeReferencia = (linea) => {
 //      debajo. El grupo es lo que va bajo un mismo titular en el papel: los
 //      tres campos de un punto más sus subpuntos, o el campo suelto.
 //   2. Ninguna frase sale entera, ni la más corta (`PORCION_MAXIMA`). Una frase
-//      de seis palabras escrita tal cual es texto para leer, no una guía.
+//      larga escrita tal cual es texto para leer, no una guía. La excepción es
+//      el suelo de `PALABRAS_MINIMAS`: lo que no llega a seis palabras ya es un
+//      apunte y sale completo.
 //   3. Una frase SIN nada marcado es secundaria. Si en el grupo hay énfasis
 //      —alguna marca, alguna cita—, la frase corta sin marcar no entra: el
 //      predicador ya ha dicho dónde está lo importante, y «Poporul evreu era un
 //      popor pregătit din timp de Dumnezeu» no hace falta en el atril.
-//   4. Con marcas, el arranque son tres PALABRAS PRINCIPALES y cada marca va
+//   4. Con marcas, el arranque son cinco PALABRAS PRINCIPALES y cada marca va
 //      precedida de sus puntos suspensivos.
+//
+// Los números se ajustaron al alza el 14 dic 2026, con la cartilla nueva ya
+// impresa: «necesito más palabras en las frases cortas, añade 2-3 más para que
+// capte sentido; sé más generoso pero sin sobrecargar». Lo que subió es el SUELO
+// y el ARRANQUE —lo que toca a las líneas cortas— y no `CARACTERES_LINEA`, que
+// no es un ajuste sino la medida del renglón impreso.
 //
 // El grupo importa y es lo único que esta regla necesita que no tenía la
 // anterior: sin mirar a las vecinas no hay forma de saber si una frase es larga
@@ -531,18 +544,42 @@ const CARACTERES_LINEA = 64;
 const CARACTERES_CITA = 68;
 
 // Ninguna frase entera: por corta que sea, se queda en esta parte de sí misma.
-const PORCION_MAXIMA = 0.6;
+//
+// Subió de 0,6 a 0,7 el 14 dic 2026 — «sé más generoso pero sin sobrecargar»—,
+// y sólo se nota donde hacía falta: este techo únicamente manda cuando la frase
+// más larga del grupo baja de unos 107 caracteres, es decir en los grupos de
+// frases cortas. En un grupo con una frase larga, quien manda es el renglón
+// (`CARACTERES_LINEA`) y este número no toca nada.
+const PORCION_MAXIMA = 0.7;
 
-// Pero nunca por debajo de cuatro palabras, y nunca recortando una frase que ya
+// Pero nunca por debajo de seis palabras, y nunca recortando una frase que ya
 // es un apunte: «Prima frază» acortada no queda más breve, queda ilegible.
-const PALABRAS_MINIMAS = 4;
+//
+// Eran cuatro hasta el 14 dic 2026, y cuatro es justo lo que acababa impreso en
+// las líneas cortas: la regla proporcional le da a una frase corta la parte que
+// le toca del renglón, que en un grupo con una frase larga son dos o tres
+// palabras, y entonces este suelo era lo único que quedaba. «Necesito más
+// palabras en las frases cortas, añade 2-3 más para que capte sentido»: seis.
+//
+// Consecuencia a la vista: una frase de seis palabras o menos sale ENTERA y sin
+// puntos suspensivos, porque el suelo la cubre y entonces no se ha quedado nada
+// fuera. Es la excepción aceptada a la regla 2 — una frase de seis palabras es
+// ya un apunte, y recortarla a cinco no ahorra renglón ninguno.
+const PALABRAS_MINIMAS = 6;
 
 // Una frase sin marcar entra sólo si llega a esta parte de la más larga del
 // grupo. Por debajo es frase de apoyo y en la cartilla estorba.
 const PARTE_SECUNDARIA = 0.5;
 
 // Palabras de arranque antes de la primera marca, ya sin las menudas.
-const PALABRAS_ARRANQUE = 3;
+//
+// Cinco desde el 14 dic 2026; eran tres. Una frase marcada no pasa por el
+// presupuesto en caracteres —se arma con el arranque más lo marcado—, así que
+// este número ES el largo de la mitad izquierda de la línea, y con tres
+// palabras principales la frase no se reconocía: «para que capte sentido». Dos
+// más es lo que se pidió, y se queda ahí porque el otro lado de la línea lo
+// ocupan las marcas, que pueden ser varias.
+const PALABRAS_ARRANQUE = 5;
 
 // Una palabra de dos letras o menos no sitúa la frase («el», «la», «de», «să»,
 // «ne»): para el arranque cuenta como un espacio. Con cifras sí cuenta — un
@@ -584,11 +621,21 @@ const principales = (palabras) =>
 
 // Una coma o un punto y coma justo antes de los puntos suspensivos se lee como
 // un borrón («lumea,…»): el recorte se queda sin ellos.
-const recortar = (palabras, n) =>
-  palabras
-    .slice(0, n)
-    .join(' ')
-    .replace(/[,;:·—–-]+$/, '');
+//
+// Y tampoco se corta en una palabra menuda. «Verbul folosit nu arată o apariție
+// ci o…» deja colgando ese «o» que no dice nada y que hace parecer que falta una
+// palabra justo ahí; cortando antes, «…ci…» anuncia lo mismo con un carácter. Se
+// respetan las intocables (`nu`, `ci`): ésas sí cambian la frase.
+const esMenuda = (p) => {
+  const letras = [...p].filter((c) => /\p{L}/u.test(c)).length;
+  return letras > 0 && letras <= LETRAS_MENUDA && !MENUDAS_INTOCABLES.has(p.toLowerCase().replace(/[^\p{L}]/gu, ''));
+};
+
+const recortar = (palabras, n) => {
+  const trozo = palabras.slice(0, n);
+  while (trozo.length > 1 && esMenuda(trozo[trozo.length - 1])) trozo.pop();
+  return trozo.join(' ').replace(/[,;:·—–-]+$/, '');
+};
 
 /** Las palabras que caben enteras en `tope` caracteres, con sus puntos
  *  suspensivos si se queda alguna fuera. */
@@ -673,20 +720,43 @@ const resumenDeFrase = (frase, tope) => {
     return `${omitido ? '…' : ''}*${m[1].trim()}*`;
   });
 
-  // Si la marca ABRE la frase no hay arranque que la sitúe, y entonces la línea
-  // se quedaba en una palabra suelta: «*Astăzi* este ziua mântuirii, nu mâine»
-  // llegaba al atril como «Astăzi» y nada más. Destacar la primera palabra es de
-  // lo más normal, así que el caso es frecuente. En ése —y sólo en ése— la línea
-  // continúa con lo que viene DETRÁS de la última marca, con el mismo tope de
-  // tres palabras principales. Habiendo arranque no se añade cola: la frase ya
-  // está situada, y alargarla por el otro lado le quita el renglón a la
-  // siguiente.
-  if (!abre) {
-    const ultima = hallazgos[hallazgos.length - 1];
-    const cola = principalesDe(limpio.slice(ultima.index + ultima[0].length));
-    const sigue = recortar(cola, PALABRAS_ARRANQUE);
-    if (sigue) trozos.push(`${sigue}${cola.length > PALABRAS_ARRANQUE ? '…' : ''}`);
-  }
+  // ── La cola: lo que viene DETRÁS de la última marca ──
+  //
+  // Hace falta siempre que la marca ABRA la frase, porque entonces no hay
+  // arranque que la sitúe y la línea se quedaba en una palabra suelta:
+  // «*Astăzi* este ziua mântuirii, nu mâine» llegaba al atril como «Astăzi» y
+  // nada más. Destacar la primera palabra es de lo más normal, así que el caso es
+  // frecuente.
+  //
+  // **Y desde el 14 dic 2026, también con arranque, mientras quede renglón.**
+  // Antes no: se razonó que la frase ya estaba situada y que alargarla por el
+  // otro lado le quitaba sitio a la siguiente. Impreso se vio que eso cortaba
+  // justo las líneas que peor se entienden —«Ioan nu începe Betleemul *ci*», que
+  // es media oposición, o «După *400 ani*», que no llega a contar qué pasó—. La
+  // medida es el renglón, que es la única que hay: si lo compuesto no lo llena,
+  // se sigue con la cola hasta donde quepa. No es generosidad gratis — lo que se
+  // gasta es sitio ya pagado.
+  const colaQueCabe = (cola, hueco) => {
+    let n = 0;
+    let largo = 0;
+    while (n < cola.length && n < PALABRAS_ARRANQUE && largo + cola[n].length + 1 <= hueco) {
+      largo += cola[n].length + 1;
+      n += 1;
+    }
+    const trozo = n ? recortar(cola, n) : '';
+    if (!trozo) return '';
+    // Los puntos se cuentan sobre las palabras que de verdad se enseñan:
+    // `recortar` puede haber dejado fuera una menuda del final.
+    return `${trozo}${palabrasDe(trozo).length < cola.length ? '…' : ''}`;
+  };
+
+  const ultima = hallazgos[hallazgos.length - 1];
+  const cola = principalesDe(limpio.slice(ultima.index + ultima[0].length));
+  const compuesto = [abre, ...trozos].filter(Boolean).join(' ');
+  // Sin arranque la cola es obligatoria aunque el renglón esté lleno: una
+  // palabra suelta no es una línea de cartilla. Con arranque, sólo lo que quepa.
+  const sigue = colaQueCabe(cola, abre ? CARACTERES_LINEA - quitarMarcas(compuesto).length : Infinity);
+  if (sigue) trozos.push(sigue);
 
   return [abre, ...trozos].filter(Boolean).join(' ');
 };
@@ -1142,19 +1212,23 @@ export const generateOutline = (content) => {
     // schiță es editable.
     //
     // Las dos siguen siendo UN campo de texto y no una lista —cambiar su forma
-    // obligaría a tocar `mergeOutline`, el recuento y el Modo Amvon—, pero sus
-    // frases van separadas por una LÍNEA EN BLANCO desde el 2 nov 2026, no por
-    // un punto medio. Una línea en blanco es lo que `bloquesDe` entiende como
-    // separación de párrafos, así que cada frase se convierte en un bloque
-    // propio y quien lo pinta la saca en su renglón, con la misma regla que las
-    // claves de un punto. Con el punto medio, la conclusión salía en el papel
-    // como un párrafo corrido de doce frases: desde el atril, ilegible.
+    // obligaría a tocar `mergeOutline`, el recuento y el Modo Amvon—, pero una
+    // frase por LÍNEA desde el 2 nov 2026, no todas en un párrafo con puntos
+    // medios: con aquello, la conclusión salía en el papel como un párrafo
+    // corrido de doce frases, y desde el atril eso no se lee.
+    //
+    // **Una línea y no una línea en blanco entre cada dos** desde el 14 dic 2026.
+    // Quien las trocea es `textoAClaves` —el mismo lector que el `textarea` de
+    // las palabras clave, ver `nodosDeCampo`— y para él un salto simple ya es una
+    // línea nueva. La línea en blanco pasó a significar otra cosa: el hueco de
+    // media línea que el predicador deja a mano, así que generarla aquí le metía
+    // un hueco entre cada dos frases sin que él lo hubiera pedido.
     //
     // Pueden traer negrita y citas: quien las pinte tiene que pasar por
     // `TextoFormateado` o `runsDeTexto`, nunca por texto plano, o el asterisco
     // sale impreso.
-    application: fraseClaves(c.idea.purpose).join('\n\n'),
-    conclusion: fraseClaves(c.conclusion).join('\n\n'),
+    application: fraseClaves(c.idea.purpose).join('\n'),
+    conclusion: fraseClaves(c.conclusion).join('\n'),
   };
 
   // Recién generada, todo lo que hay lo puso la aplicación: la referencia para
@@ -1176,13 +1250,32 @@ export const generateOutline = (content) => {
 // el predicador ve una lista y el documento guarda palabras limpias. Se acepta
 // cualquier viñeta al leer (–, —, •, *, ·) porque el texto se pega desde otros
 // sitios, y también una línea sin viñeta ninguna.
+//
+// **Una línea en blanco es un hueco, y se guarda** (14 dic 2026). Antes se tiraba
+// con `filter(Boolean)`, así que el predicador no tenía forma de separar en
+// bloques la cartilla que acaba de generar: «déjame la posibilidad de dejar
+// espacios, los saltos de línea para una línea vacía los pongo yo de una schiță
+// ya auto-generada». Se guarda como una clave vacía, que los dos pintores —el
+// PDF y el Modo Amvon— convierten en MEDIA línea de aire y no en un renglón
+// entero, «porque se perdería mucho espacio».
+//
+// Dos normalizaciones al leer, y las dos son para que el hueco no se convierta
+// en el problema que viene a resolver: varias líneas en blanco seguidas valen por
+// una sola, y las de los extremos se tiran — un hueco al principio o al final de
+// una sección es papel gastado, y se deja ahí sin querer al borrar una línea.
 
 /** El array de claves, como texto para un `textarea`: una por línea, con guion. */
-export const clavesATexto = (claves) => (Array.isArray(claves) ? claves : []).map((k) => `- ${k}`).join('\n');
+export const clavesATexto = (claves) =>
+  (Array.isArray(claves) ? claves : [])
+    // Sin guion en una línea vacía: el guion es la viñeta de un elemento de la
+    // lista, y un `- ` suelto en mitad del campo se lee como una línea que se ha
+    // quedado a medio escribir.
+    .map((k) => (String(k ?? '').trim() ? `- ${k}` : ''))
+    .join('\n');
 
 /** Lo contrario: el texto del `textarea` de vuelta a array, sin viñetas. */
-export const textoAClaves = (texto) =>
-  String(texto ?? '')
+export const textoAClaves = (texto) => {
+  const lineas = String(texto ?? '')
     .split('\n')
     // El asterisco cuenta como viñeta sólo si lleva un espacio detrás («* idea»,
     // que es como se pega una lista desde otro sitio). Sin esa condición se
@@ -1193,8 +1286,19 @@ export const textoAClaves = (texto) =>
     // Las almohadillas de un rótulo (`## ZIDIREA CASEI`) y las llaves de una
     // cita (`{{Ioan 3:16|…}}`) NO son viñetas y tienen que sobrevivir: son lo
     // que distingue esas dos líneas de una frase cualquiera al imprimir.
-    .map((linea) => linea.replace(/^\s*(?:[-–—•·]+|\*(?=\s))\s*/, '').trim())
-    .filter(Boolean);
+    .map((linea) => linea.replace(/^\s*(?:[-–—•·]+|\*(?=\s))\s*/, '').trim());
+
+  const salida = [];
+  for (const linea of lineas) {
+    if (linea) salida.push(linea);
+    // Un hueco sólo cuenta si hay algo encima y algo escrito antes de él: así se
+    // caen los del principio y los seguidos, sin tener que recorrer dos veces.
+    else if (salida.length && salida[salida.length - 1]) salida.push('');
+  }
+  // Y el del final, que ya no tiene nada debajo que separar.
+  if (salida.length && !salida[salida.length - 1]) salida.pop();
+  return salida;
+};
 
 export const normalizeOutline = (raw) => {
   const base = emptyOutline();
@@ -1208,18 +1312,42 @@ export const normalizeOutline = (raw) => {
     }
   }
   if (!obj || typeof obj !== 'object') return base;
+
+  // ── Migración de la versión 1 ──
+  //
+  // Hasta el 14 dic 2026 la aplicación y la conclusión se guardaban con una
+  // LÍNEA EN BLANCO entre cada dos frases: era la forma de separarlas, y
+  // `textoAClaves` la tiraba al leer. Desde que una línea en blanco significa el
+  // hueco de media línea que pone el predicador a mano, esas separaciones
+  // antiguas saldrían impresas como huecos que él no pidió, uno entre cada dos
+  // líneas de las dos secciones.
+  //
+  // Se distinguen por la VERSIÓN y no por el contenido, que es para lo que está:
+  // una línea en blanco escrita hoy a propósito y una heredada de la versión 1
+  // son exactamente el mismo carácter, y no hay forma de mirarlas y saber cuál es
+  // cuál. Se migran también las de `base`, o la fusión vería un campo distinto de
+  // su instantánea y creería que lo reescribió el predicador.
+  const v1 = Number(obj.version) < 2;
+  const migrar = (valor) => {
+    const t = typeof valor === 'string' ? valor : '';
+    return v1 ? t.replace(/\n[ \t]*\n+/g, '\n') : t;
+  };
+  const baseGuardada = obj.base && typeof obj.base === 'object' ? obj.base : null;
+
   return {
     version: OUTLINE_VERSION,
     idea: typeof obj.idea === 'string' ? obj.idea : '',
     intro: Array.isArray(obj.intro) ? obj.intro : [],
     transition: typeof obj.transition === 'string' ? obj.transition : '',
     points: Array.isArray(obj.points) ? obj.points : [],
-    application: typeof obj.application === 'string' ? obj.application : '',
-    conclusion: typeof obj.conclusion === 'string' ? obj.conclusion : '',
-    // Las schițe guardadas antes de que existiera la fusión no la traen. Sin
+    application: migrar(obj.application),
+    conclusion: migrar(obj.conclusion),
+    // Las schițe guardadas antes de que existiera la fusión no traen `base`. Sin
     // ella no se puede saber qué tocó el predicador, y `mergeOutline` se pone
     // en el lado prudente: no pisa nada.
-    base: obj.base && typeof obj.base === 'object' ? obj.base : null,
+    base: baseGuardada
+      ? { ...baseGuardada, application: migrar(baseGuardada.application), conclusion: migrar(baseGuardada.conclusion) }
+      : null,
   };
 };
 

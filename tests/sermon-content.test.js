@@ -14,6 +14,8 @@ import {
   alternarSubtitulo,
   bloquesDe,
   citasDe,
+  clavesATexto,
+  textoAClaves,
   collectReferences,
   countWords,
   etiquetaDeReferencia,
@@ -189,10 +191,13 @@ test('la schiță se genera desde la estructura ya escrita', () => {
   assert.equal(o.idea, 'Auzirea plus împlinirea');
   assert.equal(o.points.length, 2, 'no debe perder ningún punto');
   assert.equal(o.points[0].title, 'OMUL ÎNȚELEPT ASCULTĂ', 'los títulos van en mayúsculas para el púlpito');
-  // Recortada, aunque sea corta y aunque sea la única: desde el 14 dic 2026
-  // ninguna frase de la cartilla sale entera (`PORCION_MAXIMA`). Una frase
-  // escrita tal cual es texto para leer, y lo que se lleva al atril es una guía.
-  assert.equal(o.application, 'Să pună în practică…');
+  // Seis palabras: justo el suelo de `PALABRAS_MINIMAS`, así que sale ENTERA y
+  // sin puntos suspensivos. Es la excepción declarada a la regla del recorte —
+  // una frase de seis palabras ya es un apunte, y dejarla en cinco no ahorra
+  // renglón ninguno. Con el suelo en cuatro salía «Să pună în practică…», que es
+  // exactamente lo que el propietario pidió corregir el 14 dic 2026: «necesito
+  // más palabras en las frases cortas para que capte sentido».
+  assert.equal(o.application, 'Să pună în practică ce aud');
 });
 
 test('la schiță de una predicación real cabe en el púlpito', () => {
@@ -594,9 +599,10 @@ test('una frase se recorta a la parte del renglón que le toca', () => {
 
   // Sola en su grupo, una frase es la más larga y le toca el 100 % del renglón
   // (~64 caracteres)… pero el techo de `PORCION_MAXIMA` manda: ni la más larga
-  // sale entera. 49 caracteres se quedan en 29.
+  // sale entera. De nueve palabras se quedan seis, que es el suelo — y el suelo
+  // puede pasarse del presupuesto en caracteres, que es justo para lo que está.
   assert.deepEqual(claves('Nouă cuvinte exacte are această frază de aici acum'), [
-    'Nouă cuvinte exacte are…',
+    'Nouă cuvinte exacte are această frază…',
   ]);
 
   // Dos frases en el mismo grupo: la corta se recorta MÁS, en proporción a lo
@@ -663,8 +669,11 @@ test('varias marcas en una frase salen separadas, cada una con sus puntos', () =
     illustrate: '', apply: '', refs: [],
   };
 
+  // El arranque son cinco palabras principales desde el 14 dic 2026 y aquí sólo
+  // hay cuatro («pe» es menuda), así que entran todas y la primera marca se queda
+  // SIN puntos delante: no se ha dejado fuera nada que anunciar.
   assert.deepEqual(generateOutline(c).points[0].keywords, [
-    'Dar pentru aceasta …*durata vietii* …*experimentam* …*Nasterea din Nou*',
+    'Dar pentru aceasta, noi *durata vietii* …*experimentam* …*Nasterea din Nou*',
   ]);
 });
 
@@ -704,9 +713,11 @@ test('una marca más allá del recorte de palabras se añade igualmente', () => 
   // se contaran desde el principio de la frase, «cuatro cinco» saldría dos
   // veces, una en el arranque y otra en negrita.
   //
-  // Sin puntos suspensivos: las tres palabras de arranque son justo las que
-  // había delante de la marca, así que no se ha dejado nada fuera.
-  assert.deepEqual(o.points[0].keywords, ['Uno dos tres *cuatro cinco seis siete*']);
+  // Sin puntos suspensivos: las palabras de arranque son justo las que había
+  // delante de la marca, así que no se ha dejado nada fuera. Y el «ocho» del
+  // final entra porque la línea no llena el renglón: desde el 14 dic 2026 la
+  // cola se añade mientras quepa, no sólo cuando la marca abre la frase.
+  assert.deepEqual(o.points[0].keywords, ['Uno dos tres *cuatro cinco seis siete* ocho']);
 });
 
 test('sin nada marcado, la schiță sigue cortando como antes', () => {
@@ -737,13 +748,14 @@ test('citasDe deja la cita COMO CITA, con la referencia y el arranque del versí
   // UN renglón impreso, referencia incluida (`CARACTERES_CITA`): va dos puntos
   // por debajo del resto, así que con ocho palabras fijas desperdiciaba media
   // línea. La coma de «lumea,» se va con el corte: «lumea,…» se lee como un
-  // borrón.
+  // borrón. Y el «pe» del final también, desde el 14 dic 2026: una palabra de
+  // dos letras colgando antes de los puntos hace parecer que falta justo una.
   //
   // Y sale con la sintaxis de cita, no como `*ref* texto`: es lo que hace que
   // la pinten con su barra vertical azul el Modo Amvon, el PDF de la schiță y
   // la pantalla, sin una rama por sitio.
   const t = 'Textul spune că {{Ioan 3:16|Fiindcă atât de mult a iubit Dumnezeu lumea, că a dat pe singurul Lui Fiu}}.';
-  assert.deepEqual(citasDe(t), ['{{Ioan 3:16|Fiindcă atât de mult a iubit Dumnezeu lumea, că a dat pe…}}']);
+  assert.deepEqual(citasDe(t), ['{{Ioan 3:16|Fiindcă atât de mult a iubit Dumnezeu lumea, că a dat…}}']);
 });
 
 test('el renglón de una cita no crece con la referencia: lo que sobra se recorta', () => {
@@ -928,8 +940,11 @@ test('un versículo escrito a mano con su referencia marcada sale como cita', ()
     refs: [],
   };
 
+  // El corte se queda en «ci», que es intocable porque invierte la frase, y
+  // suelta el «să vă» que venía detrás: dos palabras de dos letras colgando
+  // antes de los puntos suspensivos no añaden nada y ocupan renglón.
   assert.deepEqual(generateOutline(c).points[0].keywords, [
-    '{{Romani 12:2|Să nu vă potriviţi chipului veacului acestuia, ci să vă…}}',
+    '{{Romani 12:2|Să nu vă potriviţi chipului veacului acestuia, ci…}}',
   ]);
 });
 
@@ -947,13 +962,13 @@ test('una marca que no es una referencia sigue siendo una marca', () => {
 
   // Y la línea no se queda en la marca pelada: cuando la marca ABRE la frase no
   // hay arranque que la sitúe, así que sigue con lo que viene detrás (las mismas
-  // tres palabras principales). Antes llegaban al atril como «LOGOS» a secas.
+  // cinco palabras principales). Antes llegaban al atril como «LOGOS» a secas.
   assert.equal(linea('*Isaia 53 sacrificiul* este ceea ce vedem'), '*Isaia 53 sacrificiul* este ceea vedem');
   assert.equal(linea('*400 ani* de tăcere a lui Dumnezeu'), '*400 ani* tăcere lui Dumnezeu');
-  assert.equal(linea('*LOGOS* este numele grecesc al Cuvântului'), '*LOGOS* este numele grecesc…');
+  assert.equal(linea('*LOGOS* este numele grecesc al Cuvântului'), '*LOGOS* este numele grecesc Cuvântului');
   // Y una referencia que NO abre la frase es una referencia citada de pasada,
   // no el versículo que se va a leer. El arranque pierde el «de», que es una
-  // palabra menuda: tres palabras principales, que es lo que se pidió.
+  // palabra menuda: sólo cuentan las palabras principales.
   assert.equal(linea('Textul de azi este *Ioan 1:1-14*'), 'Textul azi este *Ioan 1:1-14*');
 });
 
@@ -1013,6 +1028,76 @@ test('generateOutline deja el título y la idea limpios, pero conserva la marca 
   assert.equal(punto.title, 'EL PASTOR QUE CUIDA');
   assert.ok(!outline.idea.includes('*'), `la idea conserva asteriscos: ${outline.idea}`);
   assert.deepEqual(punto.keywords, ['No me faltará nada', 'David escribe como *pastor*']);
+});
+
+// ── El hueco que deja el predicador ──────────────────────
+//
+// «Déjame la posibilidad de dejar espacios: si pongo un salto de línea respétalo,
+// pero no una línea entera porque se perdería mucho espacio, sino como media
+// línea más o menos. En PDF me gustaría ver bloques de texto, y los saltos de
+// línea para una línea vacía los pongo yo de una schiță ya auto-generada» — 14
+// dic 2026. Hasta ese día `textoAClaves` los tiraba con un `filter(Boolean)`, así
+// que no había forma de separar en bloques la cartilla recién generada: se
+// escribía la línea en blanco, se guardaba y desaparecía.
+
+test('una línea en blanco de la cartilla se guarda como hueco', () => {
+  assert.deepEqual(textoAClaves('- Prima idee\n\n- A doua idee'), ['Prima idee', '', 'A doua idee']);
+});
+
+test('los huecos no se acumulan ni se quedan en los extremos', () => {
+  // Las tres normalizaciones son para que el hueco no se convierta en el
+  // problema que viene a resolver: tres saltos seguidos no son tres huecos, y
+  // uno al principio o al final de una sección es papel gastado — se deja ahí sin
+  // querer al borrar una línea.
+  assert.deepEqual(textoAClaves('\n\n- Prima\n\n\n\n- A doua\n\n\n'), ['Prima', '', 'A doua']);
+});
+
+test('el hueco va y vuelve del textarea sin ganar un guion', () => {
+  // Round-trip: un `- ` suelto en mitad del campo se lee como una línea que se
+  // ha quedado a medio escribir, y además volvería a parsearse como línea vacía
+  // en cada guardado.
+  const claves = ['Prima idee', '', 'A doua idee'];
+  const texto = clavesATexto(claves);
+  assert.equal(texto, '- Prima idee\n\n- A doua idee');
+  assert.deepEqual(textoAClaves(texto), claves);
+});
+
+test('la generación NO deja huecos: los pone el predicador', () => {
+  // La aplicación y la conclusión se separaban con una línea en blanco entre cada
+  // dos frases, que era su separador. Desde que una línea en blanco significa el
+  // hueco de media línea, generarla aquí le metía al predicador un hueco entre
+  // cada dos frases sin que él lo hubiera pedido.
+  const c = emptyContent();
+  c.idea.purpose = 'Prima frază a scopului acestei predici. A doua frază a scopului predicii.';
+  c.conclusion = 'Prima frază a încheierii predicii. A doua frază a încheierii predicii.';
+
+  const o = generateOutline(c);
+  assert.ok(!/\n[ \t]*\n/.test(o.application), `la aplicación trae huecos: ${JSON.stringify(o.application)}`);
+  assert.ok(!/\n[ \t]*\n/.test(o.conclusion), `la conclusión trae huecos: ${JSON.stringify(o.conclusion)}`);
+  assert.equal(textoAClaves(o.application).length, 2, 'y siguen siendo dos líneas');
+});
+
+test('una schiță de la versión 1 se migra: sus líneas en blanco eran separadores', () => {
+  // No se pueden distinguir por el contenido —el carácter es el mismo— así que se
+  // distinguen por la versión, que es para lo que está. Sin esto, la cartilla de
+  // quien ya tenía una schiță guardada saldría con un hueco entre cada dos
+  // líneas de la aplicación y de la conclusión.
+  const vieja = {
+    version: 1,
+    application: 'Prima frază\n\nA doua frază',
+    conclusion: 'Prima\n\nA doua',
+    base: { application: 'Prima frază\n\nA doua frază', conclusion: 'Prima\n\nA doua' },
+  };
+  const o = normalizeOutline(vieja);
+  assert.equal(o.application, 'Prima frază\nA doua frază');
+  assert.equal(o.conclusion, 'Prima\nA doua');
+  // Y la `base` con ella, o la fusión vería un campo distinto de su instantánea
+  // y creería que lo reescribió el predicador: no volvería a refrescarlo nunca.
+  assert.equal(o.base.application, o.application);
+
+  // La de hoy no se toca: ese hueco lo puso él.
+  const nueva = normalizeOutline({ version: 2, application: 'Prima frază\n\nA doua frază', conclusion: '' });
+  assert.equal(nueva.application, 'Prima frază\n\nA doua frază');
 });
 
 test('marcar dos veces seguidas desmarca, no dobla los asteriscos', () => {

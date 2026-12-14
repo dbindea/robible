@@ -1084,8 +1084,28 @@ const nodosDeBloques = (bloques, E = ESCALA_NATURAL) =>
     };
   });
 
+/**
+ * El hueco que deja una línea en blanco: MEDIA línea, no una entera.
+ *
+ * «Si pongo un salto de línea respétalo, pero no una línea entera porque se
+ * perdería mucho espacio, sino como media línea más o menos» — el propietario, el
+ * 14 dic 2026, sobre la cartilla recién generada. Lo que quiere es separarla en
+ * bloques a mano, y un renglón vacío de verdad cuesta en una hoja que se mide
+ * cara a cara.
+ *
+ * Es un nodo de texto vacío a medio cuerpo y sin margen, no un margen sobre un
+ * nodo de alto cero: así `altoDeSchita` lo mide exactamente igual que lo compone
+ * pdfmake —un renglón de ese cuerpo— y el reparto en caras no se descuadra.
+ * Medio cuerpo por `ALTO_DE_RENGLON` son 0,48 renglones del texto, que es la
+ * media línea pedida, y se encoge con la escala igual que todo lo demás.
+ */
+const huecoDeSchita = (E) => ({ nodo: { text: '', fontSize: E.clave * 0.6 } });
+
 /** Las líneas de una lista de claves (las de un punto). */
-const nodosDeClaves = (claves, E) => (claves || []).flatMap((k) => nodosDeBloques(bloquesDe(k), E));
+const nodosDeClaves = (claves, E) =>
+  (claves || []).flatMap((k) =>
+    String(k ?? '').trim() ? nodosDeBloques(bloquesDe(k), E) : [huecoDeSchita(E)],
+  );
 
 /**
  * Las líneas de un campo de texto: la aplicación y la conclusión.
@@ -1103,7 +1123,9 @@ const nodosDeClaves = (claves, E) => (claves || []).flatMap((k) => nodosDeBloque
  * escribiéndose los guiones a mano, y entonces el primero salía doble.
  *
  * `textoAClaves` se come de paso esos guiones escritos a mano, así que las dos
- * formas de escribirlo —con viñeta y sin ella— dan lo mismo impreso.
+ * formas de escribirlo —con viñeta y sin ella— dan lo mismo impreso. Lo que no
+ * se come es una línea en blanco: desde el 14 dic 2026 es el hueco de media
+ * línea que el predicador deja entre dos bloques (ver `huecoDeSchita`).
  */
 const nodosDeCampo = (texto, E) => nodosDeClaves(textoAClaves(texto || ''), E);
 

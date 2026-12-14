@@ -335,7 +335,15 @@
                Misma clase que la introducción y la conclusión: en la cartilla
                no hay dos cuerpos de texto, hay uno. -->
           {#each punto.keywords || [] as clave, k (k)}
-            <p class="amvon__linea"><TextoFormateado texto={clave} /></p>
+            {#if clave.trim()}
+              <p class="amvon__linea"><TextoFormateado texto={clave} /></p>
+            {:else}
+              <!-- Una clave vacía es el hueco que el predicador dejó a mano para
+                   separar en bloques. Media línea, igual que en el PDF: un
+                   renglón entero desperdicia pantalla en el atril por el mismo
+                   motivo que desperdicia papel. -->
+              <div class="amvon__hueco"></div>
+            {/if}
           {/each}
           <!-- Las referencias de apoyo traen el arranque del versículo desde
                el 2 nov 2026, con la sintaxis de cita. Dos cosas que no se
@@ -367,7 +375,11 @@
                frase partida. Es el mismo troceo que imprime el PDF — ver
                `nodosDeCampo` en `sermon-pdf.service.js`. -->
           {#each textoAClaves(outline.application) as linea, k (k)}
-            <p class="amvon__linea"><TextoFormateado texto={linea} /></p>
+            {#if linea.trim()}
+              <p class="amvon__linea"><TextoFormateado texto={linea} /></p>
+            {:else}
+              <div class="amvon__hueco"></div>
+            {/if}
           {/each}
         </div>
       {/if}
@@ -377,7 +389,11 @@
         <div class="amvon__bloque">
           <h2 class="amvon__titular amvon__titular--seccion">{$_('app.sermons.conclusion')}</h2>
           {#each textoAClaves(outline.conclusion) as linea, k (k)}
-            <p class="amvon__linea"><TextoFormateado texto={linea} /></p>
+            {#if linea.trim()}
+              <p class="amvon__linea"><TextoFormateado texto={linea} /></p>
+            {:else}
+              <div class="amvon__hueco"></div>
+            {/if}
           {/each}
         </div>
       {/if}
@@ -688,6 +704,14 @@
   // tamaños y dos pesos distintos, y el propietario pidió uno solo: en el atril
   // la vista salta de un bloque a otro y dos cuerpos de texto se leen como dos
   // cosas distintas cuando son exactamente la misma.
+  // El hueco que el predicador deja entre dos bloques de la cartilla. Media
+  // línea del cuerpo —la línea mide 1,45 em— y no un renglón entero, que es lo
+  // que se pidió para el PDF y aquí vale por lo mismo: la pantalla del atril
+  // también se acaba. Va sobre el margen de la línea anterior, que ya separa.
+  .amvon__hueco {
+    height: calc(var(--amvon-cuerpo) * 0.7);
+  }
+
   .amvon__linea {
     margin: 0 0 0.75rem;
     padding-left: 1.1em;

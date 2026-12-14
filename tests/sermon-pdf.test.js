@@ -1154,6 +1154,40 @@ test('un rótulo del predicador sale APARTADO, en mayúsculas y sin guion', () =
   assert.ok(guion, 'una línea corriente sigue llevando su guion');
 });
 
+test('una línea en blanco se imprime como MEDIA línea, no como un renglón', () => {
+  // «Si pongo un salto de línea respétalo, pero no una línea entera porque se
+  // perdería mucho espacio, sino como media línea más o menos» — 14 dic 2026.
+  // Antes la línea en blanco ni siquiera llegaba al papel: `textoAClaves` la
+  // tiraba al guardar, así que la cartilla no se podía separar en bloques.
+  const esquema = {
+    ...esquemaDe(1),
+    version: 2,
+    points: [{ id: 'p0', title: 'PUNCT 1', keywords: ['Prima idee', '', 'A doua idee'], refs: [] }],
+    application: 'Prima aplicație\n\nA doua aplicație',
+  };
+  const definicion = definirSchita(SERMON, esquema, {});
+  const trozos = nodosDeCartilla(definicion);
+  const cuerpo = definicion.defaultStyle.fontSize;
+
+  // Uno por el hueco de las claves y otro por el de la aplicación, y ninguno de
+  // los dos lleva guion: no son un elemento más de la lista. Se piden con
+  // `fontSize` para no contar el canal que separa las dos columnas, que también
+  // es un nodo de texto vacío.
+  const huecos = trozos.filter((t) => t.text === '' && t.fontSize);
+  assert.equal(huecos.length, 2, `faltan huecos: ${JSON.stringify(trozos.map((t) => t.text))}`);
+  for (const h of huecos) {
+    // Medio cuerpo: el alto impreso de un nodo de texto es su cuerpo por el alto
+    // de renglón de Tinos, así que la mitad del cuerpo ES media línea. Medido
+    // con pdfmake de verdad: 9,97 pt contra los 20,76 de una línea.
+    assert.ok(h.fontSize < cuerpo * 0.75, `el hueco salió a ${h.fontSize} pt sobre un cuerpo de ${cuerpo}`);
+    assert.ok(h.fontSize > cuerpo * 0.4, `el hueco salió a ${h.fontSize} pt: no llega a verse`);
+  }
+
+  // Y las líneas de alrededor siguen enteras: el hueco separa, no sustituye.
+  assert.ok(trozos.some((t) => t.text === 'A doua idee'));
+  assert.ok(trozos.some((t) => t.text === 'A doua aplicație'));
+});
+
 test('los puntos suspensivos de un corte se imprimen pequeños', () => {
   // Son una señal de que falta texto, no texto que se predique: a cuerpo entero,
   // tres de ellos en una línea se comen el sitio de una palabra de verdad. Lo
