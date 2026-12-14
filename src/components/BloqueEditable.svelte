@@ -188,6 +188,22 @@
       line-height: 1.6;
       resize: vertical;
       overflow: hidden;
+      transition: var(--transition);
+
+      /* El foco del navegador es un marco negro de dos píxeles con esquinas
+         rectas, y este campo **nace enfocado**: es lo primero que se ve al
+         abrir el editor. Se sustituye por el mismo tratamiento que llevan los
+         campos del paso 6 —borde de acento y un halo al 18 %— para que la
+         pantalla no cambie de idioma visual al pasar de un sitio al otro.
+
+         Quitar el `outline` sólo es legítimo porque lo que lo sustituye se ve
+         igual de bien: el halo mide 3 px y el borde cambia de color, así que
+         quien navega con el teclado sigue sabiendo dónde está. */
+      &:focus-visible {
+        outline: none;
+        border-color: var(--color-accent);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-accent) 18%, transparent);
+      }
     }
   }
 
@@ -241,5 +257,16 @@
     border: 1px solid var(--color-accent-solid);
     background: var(--color-accent-solid);
     color: var(--color-on-primary);
+  }
+
+  /* Los cuatro botones del editor, con el mismo foco que el resto de la
+     aplicación: anillo de acento separado del botón, que es el patrón de
+     `.predica__accion` y compañía. Aquí sí es un `outline` y no un halo —el
+     botón tiene fondo propio y el halo se confundiría con su relleno—. */
+  .editable__herramienta:focus-visible,
+  .editable__cerrar:focus-visible,
+  .editable__guardar:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 </style>
