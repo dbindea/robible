@@ -18,6 +18,7 @@
   import { applySeoMetadata } from '../../services/seo.service';
   import { getBibleVersionConfigOrDefault, selectedBibleVersion } from '../../store/stores';
   import { currentUser } from '../../store/authStore';
+  import { toastExito, toastError } from '../../store/toastStore';
   import * as adminService from '../../services/admin.service';
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
@@ -33,13 +34,12 @@
 
   $: esAdmin = !!$currentUser?.isAdmin;
 
-  let aviso = '';
-  let avisoTimer;
-  const mostrar = (texto) => {
-    aviso = texto;
-    clearTimeout(avisoTimer);
-    avisoTimer = setTimeout(() => { aviso = ''; }, 3200);
-  };
+  // Avisos a la pila de toasts (`toastStore.js`). Aquí importaba más que en
+  // ninguna otra pantalla: el aviso salía bajo la cabecera y las acciones del
+  // panel están en tablas largas, así que el resultado de ascender a alguien o
+  // de despublicar una predicación se escribía fuera de la vista.
+  const mostrar = (texto) => toastError(texto);
+  const mostrarBien = (texto) => toastExito(texto);
 
   // ── Analíticas ──────────────────────────────────────────────────────────
   let stats = null;
@@ -102,7 +102,7 @@
         mostrar($_(res.error));
         return;
       }
-      mostrar($_(`app.admin.users.${tipo}_done`));
+      mostrarBien($_(`app.admin.users.${tipo}_done`));
       accionUsuario = null;
       await buscarUsuarios();
     } finally {
@@ -138,7 +138,7 @@
         mostrar($_(res.error));
         return;
       }
-      mostrar($_(`app.admin.sermons.${tipo}_done`));
+      mostrarBien($_(`app.admin.sermons.${tipo}_done`));
       accionSermon = null;
       await buscarSermones();
     } finally {
@@ -150,7 +150,7 @@
     if (!contrasenaGenerada) return;
     try {
       await navigator.clipboard.writeText(contrasenaGenerada.password);
-      mostrar($_('app.admin.users.password_copied'));
+      mostrarBien($_('app.admin.users.password_copied'));
     } catch { /* sin portapapeles no se puede hacer más */ }
   };
 
@@ -173,10 +173,6 @@
       <p class="admin__eyebrow">{$_('app.admin.eyebrow')}</p>
       <h1>{$_('app.admin.title')}</h1>
     </header>
-
-    {#if aviso}
-      <p class="admin__aviso" role="status">{aviso}</p>
-    {/if}
 
     <!-- ── Analíticas ────────────────────────────────────────────────── -->
     <section class="admin__seccion">
@@ -404,16 +400,6 @@
     letter-spacing: var(--letter-spacing-eyebrow);
   }
 
-  .admin__aviso {
-    margin: 0 0 1rem;
-    padding: 0.55rem 0.85rem;
-    border: 1px solid var(--color-line-accent);
-    border-radius: var(--radius-md);
-    background: var(--wash-accent);
-    color: var(--color-accent-ink);
-    font-size: var(--font-size-small);
-    font-weight: 600;
-  }
 
   .admin__aviso-fuerte {
     color: var(--color-marked-favorite);

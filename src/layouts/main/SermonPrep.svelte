@@ -19,6 +19,7 @@
   import { navegarA } from '../../services/navigation.service';
   import { sermonsStore } from '../../store/sermonsStore';
   import { isAuthenticated } from '../../store/authStore';
+  import { toastExito, toastError, toastInfo } from '../../store/toastStore';
   import { openAuthMenu } from '../../store/authMenuStore';
   import { setSermonPublic, buildPublicSermonUrl, buildSermonPath } from '../../services/sermons.service';
   import { USE_BACKEND } from '../../config.js';
@@ -30,7 +31,7 @@
   import Sugestii from '../../components/Sugestii.svelte';
   import SeriesPicker from '../../components/SeriesPicker.svelte';
   import Modal from '../../components/Modal.svelte';
-  import TextoFormateado from '../../components/TextoFormateado.svelte';
+  import BloqueEditable from '../../components/BloqueEditable.svelte';
   import { searchReferences } from '../../services/referenceSearch.service';
   import {
     STEPS,
@@ -379,16 +380,15 @@
   // servidor lo confirma. Sin conexión no se puede, y decirlo es más honesto que
   // dejar al predicador con un enlace que no existe.
   let publicando = false;
-  let avisoPublicar = '';
-  let avisoPublicarTimer;
 
-  const avisar = (mensaje) => {
-    avisoPublicar = mensaje;
-    clearTimeout(avisoPublicarTimer);
-    avisoPublicarTimer = setTimeout(() => {
-      avisoPublicar = '';
-    }, 2800);
-  };
+  // Los avisos van a la pila de toasts (`toastStore.js`) desde el 14 dic 2026.
+  // Antes se pintaban en un `<p>` dentro de la página, y el de copiar el enlace
+  // **no lo veía nadie**: el botón está en mitad de una pantalla larga y el
+  // mensaje salía donde cayera, casi siempre fuera de la vista. Para quien
+  // copiaba, el botón no hacía nada.
+  const avisar = (mensaje) => toastInfo(mensaje);
+  const avisarBien = (mensaje) => toastExito(mensaje);
+  const avisarMal = (mensaje) => toastError(mensaje);
 
   $: enlacePublico = sermon?.isPublic && sermon?.publicSlug ? buildPublicSermonUrl(sermon.publicSlug) : '';
 
@@ -397,7 +397,7 @@
     // Publicar una predicación sin puntos daría una página en blanco a quien
     // abra el enlace, que es justo el contenido fino que no conviene indexar.
     if (!sermon.isPublic && !content.structure.length) {
-      avisar($_('app.sermons.share.needs_points'));
+      avisarMal($_('app.sermons.share.needs_points'));
       return;
     }
     publicando = true;
@@ -405,9 +405,9 @@
       const res = await setSermonPublic(sermonId, !sermon.isPublic);
       if (res.ok) {
         sermon = res.sermon || sermon;
-        avisar(sermon.isPublic ? $_('app.sermons.share.published') : $_('app.sermons.share.unpublished'));
+        avisarBien(sermon.isPublic ? $_('app.sermons.share.published') : $_('app.sermons.share.unpublished'));
       } else {
-        avisar($_(res.error));
+        avisarMal($_(res.error));
       }
     } finally {
       publicando = false;
@@ -418,9 +418,9 @@
     if (!enlacePublico) return;
     try {
       await navigator.clipboard.writeText(enlacePublico);
-      avisar($_('app.topics.share.copied'));
+      avisarBien($_('app.topics.share.copied'));
     } catch {
-      avisar($_('app.topics.share.copy_failed'));
+      avisarMal($_('app.topics.share.copy_failed'));
     }
   };
 
@@ -428,9 +428,9 @@
     if (!enlacePrivado) return;
     try {
       await navigator.clipboard.writeText(enlacePrivado);
-      avisar($_('app.topics.share.copied'));
+      avisarBien($_('app.topics.share.copied'));
     } catch {
-      avisar($_('app.topics.share.copy_failed'));
+      avisarMal($_('app.topics.share.copy_failed'));
     }
   };
 
@@ -878,7 +878,6 @@
   // sermón, que es lo que hacía antes de que esto existiera.
   const verVista = (cual) => {
     vista = cual;
-    cerrarEdicionEnCaliente();
     if (typeof window !== 'undefined' && sermonId) {
       const destino = buildSermonPath(sermonId, cual);
       if (window.location.pathname !== destino) window.history.replaceState({}, '', destino);
@@ -886,100 +885,27 @@
     window.scrollTo({ top: 0 });
   };
 
-  // ── Corregir en caliente, desde el documento ─────────────────────────────
+  // ── Corregir desde el documento, sin volver atrás ────────────────────────
   //
-  // «Cuando leo el sermón a través de este link privado, que pueda dar clic
-  // derecho sobre algún texto y corregirlo sin retroceder a la vista de
-  // desarrollo» — el propietario, 14 dic 2026. Es el gesto de quien relee lo
-  // escrito y ve una errata: volver al paso 6, buscar el campo entre nueve
-  // cajas y volver al documento era más trabajo que la corrección.
+  // «Que pueda dar clic derecho sobre algún texto y corregirlo sin retroceder a
+  // la vista de desarrollo» — el propietario, 14 dic 2026. Es el gesto de quien
+  // relee lo escrito y ve una errata: volver al paso 6, buscar el campo entre
+  // nueve cajas y volver al documento era más trabajo que la corrección.
   //
-  // Tres decisiones que no son casuales:
+  // El editor **sustituye al bloque, en su sitio**. La primera versión fue una
+  // franja fija abajo y duró un día: «es pequeña y no visualizo el texto a
+  // cambiar, me hace cambiar la vista de la sección al textarea, volver a
+  // buscarlo y cambiarlo». Un editor que no está donde está el texto obliga a
+  // mirar a dos sitios.
   //
-  //   - **Un solo manejador, en el contenedor.** Cada bloque lleva un
-  //     `data-campo` y el `<article>` resuelve cuál es con `closest`. Con un
-  //     `on:contextmenu` por párrafo habría diez manejadores iguales y diez
-  //     avisos de accesibilidad por poner interacción en un `<p>`.
-  //   - **El editor va en una franja abajo**, no sustituyendo al párrafo. Así
-  //     el texto formateado sigue a la vista y se ve cambiar mientras se
-  //     escribe, que es la forma de comprobar que el marcado quedó bien. En el
-  //     móvil, además, es donde el teclado deja sitio.
-  //   - **No se cierra al perder el foco.** Los botones de la franja —marcar,
-  //     subtítulo, insertar versículo— roban el foco al pulsarlos, así que
-  //     cerrar en `blur` haría imposible usarlos: es la trampa 60 otra vez. Se
-  //     cierra con Escape o con «Gata».
-  let campoEnCaliente = '';
-  // El texto del campo abierto es estado PROPIO, no derivado de `content`.
-  // Derivándolo, cada tecla volvería a asignar el `value` del textarea —el
-  // `on:input` escribe en `content` y Svelte repintaría desde ahí— y el cursor
-  // saltaría al final: es la trampa 38, la misma del `textarea` de las palabras
-  // clave de la schiță.
-  let textoEnCaliente = '';
-
-  const abrirEnCaliente = async (clave) => {
-    if (!clave || campoEnCaliente === clave) return;
-    campoEnCaliente = clave;
-    textoEnCaliente = leerCampoTexto(clave);
-    await tick();
-    const el = areas[clave];
-    if (el) {
-      el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-    }
-  };
-
-  const cerrarEdicionEnCaliente = () => {
-    campoEnCaliente = '';
-    textoEnCaliente = '';
-  };
-
-  /** Clic derecho o doble clic sobre un bloque del documento. */
-  const pedirEdicion = (ev) => {
-    const bloque = ev.target.closest('[data-campo]');
-    if (!bloque) return;
-    ev.preventDefault();
-    abrirEnCaliente(bloque.dataset.campo);
-  };
-
-  const escribirEnCaliente = (valor) => {
-    escribirCampoTexto(campoEnCaliente, valor);
+  // Lo pinta `BloqueEditable`, que es también quien decide cuándo guarda: aquí
+  // sólo llega el texto ya aceptado. Mientras se escribe no se toca `content`,
+  // que es lo que permite que «Închide» deje el bloque como estaba.
+  const guardarCampo = (clave, valor) => {
+    escribirCampoTexto(clave, valor);
     content = content; // Svelte no ve la mutación dentro del objeto anidado.
     guardarContenido();
-  };
-
-  /**
-   * Aplica una de las dos transformaciones de marcado sobre lo seleccionado en
-   * la franja de corrección.
-   *
-   * No reutiliza `marcarSeleccion`: aquella escribe en `content` y confía en que
-   * el textarea se repinte desde ahí, y aquí el textarea tiene su propio texto
-   * (ver `textoEnCaliente`). Las dos funciones puras son las mismas, así que lo
-   * que se marca en caliente y lo que se marca en el paso 6 no pueden divergir.
-   */
-  const transformarEnCaliente = async (fn) => {
-    const el = areas[campoEnCaliente];
-    if (!el) return;
-    const r = fn(textoEnCaliente, el.selectionStart, el.selectionEnd);
-    textoEnCaliente = r.texto;
-    escribirEnCaliente(r.texto);
-    await tick();
-    el.focus();
-    el.setSelectionRange(r.desde, r.hasta);
-    refrescarSeleccion(campoEnCaliente);
-  };
-
-  /** Escape cierra; Ctrl/Cmd+N y Ctrl/Cmd+B marcan, igual que en el paso 6. */
-  const teclaEnCaliente = (ev) => {
-    if (ev.key === 'Escape') {
-      ev.preventDefault();
-      cerrarEdicionEnCaliente();
-      return;
-    }
-    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
-    const tecla = (ev.key || '').toLowerCase();
-    if (tecla !== 'n' && tecla !== 'b') return;
-    ev.preventDefault();
-    transformarEnCaliente(envolverEnMarca);
+    toastExito($_('app.sermons.saved'));
   };
 
   /** El enlace privado de la predicación: la misma pantalla que se está viendo.
@@ -997,7 +923,7 @@
   const verFinal = async () => {
     await guardarYa();
     verVista('final');
-    avisar($_('app.sermons.sermon_finished'));
+    avisarBien($_('app.sermons.sermon_finished'));
   };
 
   // ── La schiță, editada como listas de texto ─────────────────────────────
@@ -1056,7 +982,7 @@
       sincronizarTextos();
     }
     verVista('outline');
-    avisar($_(vacia ? 'app.sermons.outline_created' : 'app.sermons.outline_opened'));
+    avisarBien($_(vacia ? 'app.sermons.outline_created' : 'app.sermons.outline_opened'));
   };
 
   // ── Regenerar sin perder lo escrito a mano ──────────────────────────────
@@ -1246,13 +1172,13 @@
         outline = normalizeOutline(sermon.outline);
         serie = sermon.series || '';
         sincronizarTextos();
-        avisar($_('app.sermons.refresh_ok'));
+        avisarBien($_('app.sermons.refresh_ok'));
       } else if (res.reason === 'pending') {
         avisar($_('app.sermons.refresh_pending'));
       } else if (res.reason === 'offline') {
         avisar($_('app.sermons.refresh_offline'));
       } else {
-        avisar($_('app.sermons.refresh_failed'));
+        avisarMal($_('app.sermons.refresh_failed'));
       }
     } finally {
       actualizando = false;
@@ -1374,12 +1300,6 @@
           : $_('app.sermons.view_outline')}
     </p>
 
-    <!-- Un solo aviso para las tres vistas. Antes vivía dentro del bloque de la
-         predicación final, así que publicar o regenerar desde la schiță no
-         decía nada y parecía que el botón no hacía nada. -->
-    {#if avisoPublicar}
-      <p class="prep__aviso no-imprimir" role="status">{avisoPublicar}</p>
-    {/if}
 
     {#if vista === 'prep'}
       <!-- ── Línea de progreso ────────────────────────────────────────── -->
@@ -2116,39 +2036,42 @@
 
       <!-- ── PREDICA FINALĂ ─────────────────────────────────────────────── -->
     {:else if vista === 'final'}
-      <!-- Un solo manejador para toda la corrección en caliente: cada bloque
-           dice de qué campo sale con `data-campo` y aquí se resuelve con
-           `closest`. Ver `pedirEdicion`. El doble clic va con el clic derecho
-           porque en una pantalla táctil no hay botón derecho — ahí el gesto es
-           la pulsación larga, que es la que dispara `contextmenu`. -->
-      <article class="documento" on:contextmenu={pedirEdicion} on:dblclick={pedirEdicion}>
+      <!-- Cada bloque se corrige EN SU SITIO: `BloqueEditable` es el párrafo en
+           lectura y se convierte en editor al pedirlo, con el texto en crudo y
+           del alto del propio texto. El clic derecho y el doble clic lo abren —
+           en una pantalla táctil no hay botón derecho, y ahí el gesto es la
+           pulsación larga, que dispara `contextmenu` igual.
+
+           `editable` sólo con sesión: esto es el documento privado. La página
+           pública (`PublicSermon.svelte`) ni siquiera monta este componente. -->
+      <article class="documento">
         <p class="documento__meta">
           {$_('app.sermons.word_count', { count: palabras })} · {$_('app.sermons.minutes', { count: minutos })}
         </p>
-        <p class="documento__pista no-imprimir">{$_('app.sermons.edit_inline_hint')}</p>
+        {#if $isAuthenticated}
+          <p class="documento__pista no-imprimir">{$_('app.sermons.edit_inline_hint')}</p>
+        {/if}
 
         {#if content.intro.trim()}
           <h2>{$_('app.sermons.intro')}</h2>
-          <p
-            class="documento__parrafo"
-            class:documento__parrafo--editando={campoEnCaliente === 'intro'}
-            data-campo="intro"
-          >
-            <TextoFormateado texto={content.intro} />
-          </p>
+          <BloqueEditable
+            texto={content.intro}
+            clase="documento__parrafo"
+            editable={$isAuthenticated}
+            on:guardar={(e) => guardarCampo('intro', e.detail)}
+          />
         {/if}
 
         <!-- Sin encabezado propio y en su sitio: la transición no es una
              sección de la predicación, es la frase con la que se sale de la
              introducción y se entra en el primer punto. -->
         {#if content.transition.trim()}
-          <p
-            class="documento__parrafo documento__parrafo--transicion"
-            class:documento__parrafo--editando={campoEnCaliente === 'transition'}
-            data-campo="transition"
-          >
-            <TextoFormateado texto={content.transition} />
-          </p>
+          <BloqueEditable
+            texto={content.transition}
+            clase="documento__parrafo documento__parrafo--transicion"
+            editable={$isAuthenticated}
+            on:guardar={(e) => guardarCampo('transition', e.detail)}
+          />
         {/if}
 
         {#each content.structure as punto, i (punto.id)}
@@ -2156,59 +2079,73 @@
           <!-- El documento es la predicación en limpio: se lee y se imprime,
                así que va sin la sintaxis de marcado —salvo lo que el propio
                formato del marcado da a entender: negrita para lo destacado,
-               cursiva para una cita en línea, ver `TextoFormateado`. -->
-          <h2 data-campo="titulo:{punto.id}" class:documento__editando={campoEnCaliente === `titulo:${punto.id}`}>
-            {i + 1}. {quitarMarcas(punto.title) || $_('app.sermons.point_placeholder')}
-          </h2>
+               cursiva para una cita en línea, ver `TextoFormateado`. Los
+               títulos van `plano`, como en el PDF y en la vista pública. -->
+          <BloqueEditable
+            texto={punto.title || $_('app.sermons.point_placeholder')}
+            etiqueta="h2"
+            plano
+            prefijo="{i + 1}. "
+            editable={$isAuthenticated}
+            on:guardar={(e) => guardarCampo(`titulo:${punto.id}`, e.detail)}
+          />
           <!-- El subpunto va justo después del título, antes de explicar,
                ilustrar y aplicar: es su división analítica, no una vuelta
                atrás después de haber cerrado el punto. Mismo orden que en
                DEZVOLTARE y en el PDF. -->
           {#each punto.subpoints || [] as sub, j (sub.id)}
             {@const ds = content.development[sub.id] || {}}
-            <h3 data-campo="titulo:{sub.id}" class:documento__editando={campoEnCaliente === `titulo:${sub.id}`}>
-              {i + 1}.{j + 1} {quitarMarcas(sub.title)}
-            </h3>
-            {#if ds.text}<p
-                class="documento__parrafo"
-                class:documento__parrafo--editando={campoEnCaliente === `${sub.id}:text`}
-                data-campo="{sub.id}:text"
-              >
-                <TextoFormateado texto={ds.text} />
-              </p>{/if}
+            <BloqueEditable
+              texto={sub.title}
+              etiqueta="h3"
+              plano
+              prefijo="{i + 1}.{j + 1} "
+              editable={$isAuthenticated}
+              on:guardar={(e) => guardarCampo(`titulo:${sub.id}`, e.detail)}
+            />
+            {#if ds.text}
+              <BloqueEditable
+                texto={ds.text}
+                clase="documento__parrafo"
+                editable={$isAuthenticated}
+                on:guardar={(e) => guardarCampo(`${sub.id}:text`, e.detail)}
+              />
+            {/if}
           {/each}
-          {#if d.explain}<p
-              class="documento__parrafo"
-              class:documento__parrafo--editando={campoEnCaliente === `${punto.id}:explain`}
-              data-campo="{punto.id}:explain"
-            >
-              <TextoFormateado texto={d.explain} />
-            </p>{/if}
-          {#if d.illustrate}<p
-              class="documento__parrafo documento__parrafo--ilustra"
-              class:documento__parrafo--editando={campoEnCaliente === `${punto.id}:illustrate`}
-              data-campo="{punto.id}:illustrate"
-            >
-              <TextoFormateado texto={d.illustrate} />
-            </p>{/if}
-          {#if d.apply}<p
-              class="documento__parrafo"
-              class:documento__parrafo--editando={campoEnCaliente === `${punto.id}:apply`}
-              data-campo="{punto.id}:apply"
-            >
-              <TextoFormateado texto={d.apply} />
-            </p>{/if}
+          {#if d.explain}
+            <BloqueEditable
+              texto={d.explain}
+              clase="documento__parrafo"
+              editable={$isAuthenticated}
+              on:guardar={(e) => guardarCampo(`${punto.id}:explain`, e.detail)}
+            />
+          {/if}
+          {#if d.illustrate}
+            <BloqueEditable
+              texto={d.illustrate}
+              clase="documento__parrafo documento__parrafo--ilustra"
+              editable={$isAuthenticated}
+              on:guardar={(e) => guardarCampo(`${punto.id}:illustrate`, e.detail)}
+            />
+          {/if}
+          {#if d.apply}
+            <BloqueEditable
+              texto={d.apply}
+              clase="documento__parrafo"
+              editable={$isAuthenticated}
+              on:guardar={(e) => guardarCampo(`${punto.id}:apply`, e.detail)}
+            />
+          {/if}
         {/each}
 
         {#if content.conclusion.trim()}
           <h2>{$_('app.sermons.conclusion')}</h2>
-          <p
-            class="documento__parrafo"
-            class:documento__parrafo--editando={campoEnCaliente === 'conclusion'}
-            data-campo="conclusion"
-          >
-            <TextoFormateado texto={content.conclusion} />
-          </p>
+          <BloqueEditable
+            texto={content.conclusion}
+            clase="documento__parrafo"
+            editable={$isAuthenticated}
+            on:guardar={(e) => guardarCampo('conclusion', e.detail)}
+          />
         {/if}
       </article>
 
@@ -2285,48 +2222,6 @@
             <button type="button" on:click={copiarEnlace}>{$_('app.topics.share.copy_link')}</button>
           </div>
           <p class="publicada__pista">{$_('app.sermons.share.public_hint')}</p>
-        </div>
-      {/if}
-
-      <!-- La franja de corrección en caliente. Abajo y fija: así el documento
-           sigue a la vista y el párrafo se ve cambiar mientras se escribe, que
-           es la única forma de comprobar que el marcado quedó bien. -->
-      {#if campoEnCaliente}
-        <div class="caliente no-imprimir">
-          <div class="caliente__barra">
-            <button
-              type="button"
-              class="campo__marcar"
-              disabled={!seleccion[campoEnCaliente]}
-              on:click={() => transformarEnCaliente(envolverEnMarca)}
-              title="{$_('app.sermons.mark_help')} (Ctrl+N)"
-            >
-              <Icon name="highlight" size="0.85rem" />
-              {$_('app.sermons.mark_keyword')}
-            </button>
-            <button
-              type="button"
-              class="campo__marcar"
-              on:click={() => transformarEnCaliente(alternarSubtitulo)}
-              title={$_('app.sermons.mark_subtitle_help')}
-            >
-              <Icon name="subtitle" size="0.85rem" />
-              {$_('app.sermons.mark_subtitle')}
-            </button>
-            <button type="button" class="caliente__listo" on:click={cerrarEdicionEnCaliente}>
-              {$_('app.sermons.edit_inline_done')}
-            </button>
-          </div>
-          <textarea
-            bind:this={areas[campoEnCaliente]}
-            bind:value={textoEnCaliente}
-            on:input={() => escribirEnCaliente(textoEnCaliente)}
-            on:select={() => refrescarSeleccion(campoEnCaliente)}
-            on:keyup={() => refrescarSeleccion(campoEnCaliente)}
-            on:mouseup={() => refrescarSeleccion(campoEnCaliente)}
-            on:keydown={teclaEnCaliente}
-            rows="4"
-          ></textarea>
         </div>
       {/if}
 
@@ -2640,71 +2535,13 @@
     text-decoration: none;
   }
 
-  /* ── Corrección en caliente ───────────────────────────────────────────── */
-
-  /* El párrafo que se está corrigiendo. Hace falta señal: la franja de abajo
-     enseña el texto crudo de UN campo, y sin saber cuál se corrige el párrafo
-     equivocado. Filete al lado y veladura, las dos cosas — en una pantalla
-     clara el fondo solo casi no se ve. */
-  .documento__parrafo--editando,
-  .documento__editando {
-    border-left: 3px solid var(--color-accent);
-    padding-left: 0.6rem;
-    background: var(--wash-accent);
-  }
-
+  /* La pista de que el documento se puede corregir. El resaltado del bloque
+     abierto y el editor viven en `BloqueEditable.svelte`, que es quien los
+     pinta. */
   .documento__pista {
     margin: 0 0 1.25rem;
     color: var(--color-ink-soft);
     font-size: 0.78rem;
-  }
-
-  /* Abajo y fija, por encima del documento pero por debajo de los diálogos
-     (110). Se aparta del player si está sonando: `--player-offset` es la altura
-     que él publica (ver la trampa 15), y sin eso la franja le caería encima. */
-  .caliente {
-    position: fixed;
-    right: 0;
-    bottom: var(--player-offset, 0px);
-    left: 0;
-    z-index: 90;
-    display: grid;
-    gap: 0.5rem;
-    padding: 0.6rem 0.9rem calc(0.6rem + env(safe-area-inset-bottom));
-    border-top: 1px solid var(--color-line);
-    background: var(--color-surface);
-    box-shadow: 0 -8px 24px color-mix(in srgb, var(--color-ink) 12%, transparent);
-
-    textarea {
-      width: 100%;
-      padding: 0.55rem 0.7rem;
-      border: 1px solid var(--color-line);
-      border-radius: var(--radius-sm);
-      background: var(--color-field);
-      color: var(--color-ink);
-      font-family: inherit;
-      font-size: 0.95rem;
-      line-height: 1.5;
-      resize: vertical;
-    }
-  }
-
-  .caliente__barra {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    align-items: center;
-  }
-
-  .caliente__listo {
-    margin-left: auto;
-    padding: 0.4rem 1rem;
-    border: 1px solid var(--color-accent-solid);
-    border-radius: var(--radius-sm);
-    background: var(--color-accent-solid);
-    color: var(--color-on-primary);
-    font-weight: 700;
-    cursor: pointer;
   }
 
   /* El giro del botón mientras prepara el púlpito. Hereda el color del texto
@@ -3212,17 +3049,6 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: var(--letter-spacing-eyebrow);
-  }
-
-  .prep__aviso {
-    margin: 0 0 0.9rem;
-    padding: 0.55rem 0.8rem;
-    border: 1px solid var(--color-line-accent);
-    border-radius: var(--radius-md);
-    background: var(--wash-accent);
-    color: var(--color-accent-ink);
-    font-size: var(--font-size-small);
-    font-weight: 600;
   }
 
   .pasos__num {
@@ -4005,7 +3831,14 @@
     background: var(--color-surface);
     line-height: var(--line-height-body);
 
-    h2 {
+    /* `:global` porque los párrafos y los títulos del documento los pinta
+       `BloqueEditable`, y el scoping de Svelte le pone otra clase de ámbito:
+       una regla de aquí no alcanza a un elemento de allí aunque la clase sea la
+       misma. Van envueltas en `.documento`, así que siguen sin salirse de esta
+       pantalla. Es la misma lección de la trampa 28, con CSS en vez de iconos —
+       y lo cazó el aviso de «selector sin usar» del build, que por eso conviene
+       no silenciar nunca. */
+    :global(h2) {
       margin: 1.25rem 0 0.4rem;
       font-size: var(--font-size-h3);
 
@@ -4014,28 +3847,22 @@
       }
     }
 
-    h3 {
+    :global(h3) {
       margin: 0.75rem 0 0.3rem;
       font-size: var(--font-size-body);
       color: var(--color-ink-soft);
     }
-  }
 
-  .documento__meta {
-    margin: 0 0 1rem;
-    font-size: var(--font-size-tiny);
-    color: var(--color-ink-soft);
-  }
-
-  .documento__parrafo {
-    margin: 0 0 0.6rem;
-    white-space: pre-wrap;
-    color: var(--color-ink);
+    :global(.documento__parrafo) {
+      margin: 0 0 0.6rem;
+      white-space: pre-wrap;
+      color: var(--color-ink);
+    }
 
     /* La transición se lee de un vistazo entre la introducción y el primer
        punto: media tinta y un filete de acento, sin llegar a ser un titular.
        No lleva cursiva — es texto que se dice tal cual, no una acotación. */
-    &--transicion {
+    :global(.documento__parrafo--transicion) {
       padding-left: 0.75rem;
       border-left: 2px solid var(--color-accent);
       color: var(--color-ink-strong);
@@ -4043,11 +3870,17 @@
     }
 
     // La ilustración se distingue del resto sin gritar: es material de apoyo.
-    &--ilustra {
+    :global(.documento__parrafo--ilustra) {
       padding-left: 0.75rem;
       border-left: 2px solid var(--color-line);
       color: var(--color-ink-soft);
       font-style: italic;
     }
+  }
+
+  .documento__meta {
+    margin: 0 0 1rem;
+    font-size: var(--font-size-tiny);
+    color: var(--color-ink-soft);
   }
 </style>

@@ -3,6 +3,7 @@
   import Icon from '../../components/Icon.svelte';
   import ChapterPicker from '../../components/ChapterPicker.svelte';
   import { _ } from '../../services/i18n.service';
+  import { toastExito } from '../../store/toastStore';
   import {
     selectedBibleVersion,
     compareWithVersion,
@@ -21,8 +22,6 @@
 
   let selectedBook = null;
   let selectedChapter = 0;
-  let toastMessage = '';
-  let toastTimer;
   let isBookDrawerOpen = false;
   let hasScrolled = false;
   let scrollTimer;
@@ -82,13 +81,6 @@
 
   $: copyVerseLabel = $_('app.compare.copy_verse');
 
-  const showToast = (message) => {
-    toastMessage = message;
-    window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => {
-      toastMessage = '';
-    }, 2200);
-  };
 
   const copyVerse = async (text, reference) => {
     try {
@@ -104,7 +96,7 @@
         document.execCommand('copy');
         ta.remove();
       }
-      showToast($_('app.compare.copied'));
+      toastExito($_('app.compare.copied'));
     } catch {
       // silent fail
     }
@@ -367,7 +359,6 @@
   });
 
   onDestroy(() => {
-    window.clearTimeout(toastTimer);
     window.clearTimeout(scrollTimer);
     window.clearTimeout(destacadoTimer);
     window.removeEventListener('scroll', handleScroll);
@@ -681,10 +672,6 @@
 {/if}
 
 <!-- Toast -->
-{#if toastMessage}
-  <div class="toast" role="status" aria-live="polite">{toastMessage}</div>
-{/if}
-
 <!-- Floating chapter navigation (desktop) -->
 {#if selectedBookName && hasScrolled && canGoPrev}
   <button type="button" class="chapter-nav chapter-nav--prev" on:click={goPrevChapter}>
@@ -1271,23 +1258,6 @@
     font-style: italic;
   }
 
-  // === TOAST ===
-  .toast {
-    position: fixed;
-    right: 1rem;
-    bottom: 1rem;
-    z-index: 50;
-    max-width: min(22rem, calc(100vw - 2rem));
-    padding: 0.75rem 1rem;
-    border-left: 0.3rem solid var(--color-blue);
-    border-radius: 0.3rem;
-    background: var(--color-surface-raised);
-    box-shadow: var(--box-shadow-down);
-    color: var(--color-bg-dark);
-    font-weight: 600;
-    font-size: 0.9rem;
-  }
-
   // === SWIPE INDICATORS ===
   .swipe-indicator {
     position: fixed;
@@ -1479,12 +1449,6 @@
   // desenfoque real.
   @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
     .chapter-nav {
-      background: var(--glass-tint);
-      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-      border-color: var(--glass-line);
-    }
-    .toast {
       background: var(--glass-tint);
       -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
       backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
