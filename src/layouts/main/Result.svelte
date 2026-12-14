@@ -18,6 +18,7 @@
   } from '../../services/bible-route.service';
   import { normalizar } from '../../services/search-index.service';
   import { _ } from '../../services/i18n.service';
+  import { toastExito, toastInfo } from '../../store/toastStore';
   import { applySeoMetadata, buildCurrentBibleSeo, buildVerseSeo } from '../../services/seo.service';
   import { openAuthMenu } from '../../store/authMenuStore';
   import { isAuthenticated } from '../../store/authStore';
@@ -42,8 +43,6 @@
     chapter: [],
   };
 
-  let toastMessage = '';
-  let toastTimer;
   let highlightTimer;
   let highlightedVerseId = '';
   // State reactivo que cambia en cada navegacion (popstate o pushState manual)
@@ -208,8 +207,8 @@
       chapter: item.chapter,
       verse: item.index,
     });
-    if (ok) showToastMessage($_('app.topics.saved'));
-    else showToastMessage($_('app.topics.already_in_topic'));
+    if (ok) toastExito($_('app.topics.saved'));
+    else toastInfo($_('app.topics.already_in_topic'));
     closeSaveToTopicMenu();
   };
 
@@ -219,7 +218,7 @@
       chapter: item.chapter,
       verse: item.index,
     });
-    showToastMessage($_('app.topics.removed'));
+    toastExito($_('app.topics.removed'));
   };
 
   const createTopicInline = async (item) => {
@@ -231,7 +230,7 @@
         chapter: item.chapter,
         verse: item.index,
       });
-      showToastMessage($_('app.topics.saved'));
+      toastExito($_('app.topics.saved'));
       closeSaveToTopicMenu();
     }
   };
@@ -268,7 +267,7 @@
     try {
       const result = await notesStore.save(item.book, item.chapter, item.index, noteText.trim(), noteColor);
       if (result.ok) {
-        showToastMessage($_('app.notes.saved'));
+        toastExito($_('app.notes.saved'));
         closeNoteModal();
       }
     } finally {
@@ -279,7 +278,7 @@
   const deleteNoteForVerse = async (item) => {
     const result = await notesStore.remove(item.book, item.chapter, item.index);
     if (result.ok) {
-      showToastMessage($_('app.notes.deleted'));
+      toastExito($_('app.notes.deleted'));
       closeNoteModal();
     }
   };
@@ -303,7 +302,7 @@
   const applyHighlight = async (item, color) => {
     const result = await highlightsStore.toggle(item.book, item.chapter, item.index, color);
     const seguiaPintado = !!getHighlightForVerse(item);
-    showToastMessage(seguiaPintado ? $_('app.highlights.saved') : $_('app.highlights.removed'));
+    toastExito(seguiaPintado ? $_('app.highlights.saved') : $_('app.highlights.removed'));
     if (!result.ok && !seguiaPintado) {
       // toggle() refresca la store igualmente, así que la UI ya está bien;
       // el error solo interesa en consola.
@@ -314,7 +313,7 @@
 
   const clearHighlight = async (item) => {
     await highlightsStore.remove(item.book, item.chapter, item.index);
-    showToastMessage($_('app.highlights.removed'));
+    toastExito($_('app.highlights.removed'));
     closeHighlightMenu();
   };
 
@@ -328,9 +327,9 @@
   };
 
   const onShareResult = (canal) => {
-    if (canal === 'downloaded') showToast($_('app.share.downloaded'));
-    else if (canal === 'shared') showToast($_('app.share.shared'));
-    else showToast($_('app.share.failed'));
+    if (canal === 'downloaded') toastExito($_('app.share.downloaded'));
+    else if (canal === 'shared') toastExito($_('app.share.shared'));
+    else toastExito($_('app.share.failed'));
   };
 
   const isVerseInTopic = (topicId, item) => {
@@ -339,13 +338,6 @@
     );
   };
 
-  const showToastMessage = (message) => {
-    toastMessage = message;
-    window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => {
-      toastMessage = '';
-    }, 2200);
-  };
 
   // Iniciar compare con el versículo actual y la versión elegida
   const compareVerseWith = (item, version) => {
@@ -520,7 +512,7 @@
     if (!canSwipeLeft) return false;
     chapterForm.chapter = (selectedChapter ?? 0) + 1;
     await updateChapterForm();
-    showToast($_('app.result.toast.next_chapter'));
+    toastInfo($_('app.result.toast.next_chapter'));
     return true;
   };
 
@@ -528,7 +520,7 @@
     if (!canSwipeRight) return;
     chapterForm.chapter = (selectedChapter ?? 0) - 1;
     await updateChapterForm();
-    showToast($_('app.result.toast.prev_chapter'));
+    toastInfo($_('app.result.toast.prev_chapter'));
   };
 
   const onTouchStart = (e) => {
@@ -625,13 +617,6 @@
     return translate('app.result.page_lead.default');
   };
 
-  const showToast = (message) => {
-    toastMessage = message;
-    window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(() => {
-      toastMessage = '';
-    }, 2200);
-  };
 
   const copyToClipboard = async (text) => {
     if (navigator.clipboard?.writeText) {
@@ -655,9 +640,9 @@
       await copyToClipboard(
         `*${map[item.book]} ${item.chapter}:${item.index}* ${item.text}\n\n${getVerseShareUrl(item)}`,
       );
-      showToast($_('app.result.toast.copied'));
+      toastExito($_('app.result.toast.copied'));
     } catch {
-      showToast($_('app.result.toast.copy_failed'));
+      toastExito($_('app.result.toast.copy_failed'));
     }
   };
 
@@ -877,7 +862,6 @@
   });
 
   onDestroy(() => {
-    window.clearTimeout(toastTimer);
     window.clearTimeout(highlightTimer);
     window.clearTimeout(scrollTimer);
     if (resultElement) {
@@ -1518,10 +1502,6 @@
       </div>
     </div>
   </Modal>
-{/if}
-
-{#if toastMessage}
-  <div class="toast" role="status" aria-live="polite">{toastMessage}</div>
 {/if}
 
 <button
@@ -2353,21 +2333,6 @@
     border-radius: 0.25rem;
   }
 
-  .toast {
-    position: fixed;
-    right: 1rem;
-    bottom: 1rem;
-    z-index: 10;
-    max-width: min(24rem, calc(100vw - 2rem));
-    padding: 0.85rem 1rem;
-    border-left: 0.3rem solid var(--color-blue);
-    border-radius: 0.3rem;
-    background-color: var(--color-white);
-    box-shadow: var(--box-shadow-down);
-    color: var(--color-bg-dark);
-    font-weight: 600;
-  }
-
   .scroll-top-button {
     position: fixed;
     right: 1rem;
@@ -2676,12 +2641,6 @@
     }
     .scroll-top-button {
       background: var(--glass-accent);
-      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-      backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-      border-color: var(--glass-line);
-    }
-    .toast {
-      background: var(--glass-tint);
       -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
       backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
       border-color: var(--glass-line);

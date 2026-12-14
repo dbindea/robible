@@ -4,6 +4,7 @@
   import Main from './layouts/main/Main.svelte';
   import Landing from './layouts/landing/Landing.svelte';
   import PwaManager from './layouts/pwa/PwaManager.svelte';
+  import Toasts from './components/Toasts.svelte';
   import AppMenu from './layouts/header/AppMenu.svelte';
   import AuthModal from './layouts/auth/AuthModal.svelte';
   import DailyVerseModal from './components/DailyVerseModal.svelte';
@@ -282,6 +283,10 @@
       <AppMenu {onNavigate} />
     {/key}
     <PwaManager />
+    <!-- Los avisos efímeros, por encima de todo y una sola vez (toastStore.js).
+         Fuera del {#key $localeVersion} como PwaManager: dentro se remontaría
+         en cada cambio de idioma y los avisos en vuelo desaparecerían. -->
+    <Toasts />
     <!--
     Fuera del {#key $localeVersion} a propósito: dentro se remontaría en cada
     cambio de locale y volvería a lanzar su temporizador. Usa $_() en plantilla,

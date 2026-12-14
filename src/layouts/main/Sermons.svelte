@@ -14,6 +14,7 @@
   import BookDrawer from './BookDrawer.svelte';
   import Modal from '../../components/Modal.svelte';
   import Icon from '../../components/Icon.svelte';
+  import { toastExito, toastError } from '../../store/toastStore';
   import { _ } from '../../services/i18n.service';
   import { navegarA } from '../../services/navigation.service';
   import { SERMON_TYPES } from '../../services/sermons.service';
@@ -31,8 +32,6 @@
   let busqueda = '';
   let creando = false;
   let guardando = false;
-  let aviso = '';
-  let avisoTimer;
 
   // Formulario de predicación nueva
   let nuevo = { title: '', book: null, chapter: null, verseStart: null, verseEnd: null, type: 'expositive' };
@@ -99,12 +98,6 @@
     } catch { return ''; }
   };
 
-  const mostrarAviso = (texto) => {
-    aviso = texto;
-    clearTimeout(avisoTimer);
-    avisoTimer = setTimeout(() => { aviso = ''; }, 2600);
-  };
-
   const abrirCreacion = () => {
     nuevo = { title: '', book: null, chapter: null, verseStart: null, verseEnd: null, type: 'expositive' };
     creando = true;
@@ -143,9 +136,9 @@
       });
       if (res.ok) {
         creando = false;
-        mostrarAviso($_('app.sermons.created'));
+        toastExito($_('app.sermons.created'));
       } else {
-        mostrarAviso($_(res.error));
+        toastError($_(res.error));
       }
     } finally {
       guardando = false;
@@ -174,7 +167,7 @@
     try {
       await sermonsStore.remove(aBorrar.id);
       aBorrar = null;
-      mostrarAviso($_('app.sermons.deleted'));
+      toastExito($_('app.sermons.deleted'));
     } finally {
       borrando = false;
     }
@@ -182,7 +175,8 @@
 
   const duplicar = async (s) => {
     const res = await sermonsStore.duplicate(s.id);
-    mostrarAviso(res.ok ? $_('app.sermons.duplicated') : $_(res.error));
+    if (res.ok) toastExito($_('app.sermons.duplicated'));
+    else toastError($_(res.error));
   };
 
   // `navegarA` y no `pushState` a mano: las dos salían desde una tarjeta del
@@ -191,10 +185,6 @@
   const abrir = (s) => navegarA(`/predicile-mele/${encodeURIComponent(s.id)}`);
 
   const alPulpito = (s) => navegarA(`/predicile-mele/${encodeURIComponent(s.id)}/amvon`);
-
-  // Qué dice el botón principal según en qué punto esté la predicación.
-  const accionDe = (estado) =>
-    estado === 'draft' ? 'continue' : estado === 'ready' ? 'view' : 'preach_again';
 
   onMount(() => {
     sermonsStore.refresh();
@@ -287,9 +277,11 @@
                   {$_('app.pulpit.mode')}
                 </button>
               {/if}
-              <button type="button" class="predica__accion predica__accion--principal" on:click={() => abrir(s)}>
-                {$_(`app.sermons.action_${accionDe(s.status)}`)}
-              </button>
+              <!-- Sin botón «abrir»: la tarjeta entera ya lo es, y el que había
+                   —«Continuă», «Vezi», «Predică din nou» según el estado— hacía
+                   exactamente lo mismo que pulsar el título. Dos formas de la
+                   misma acción, una al lado de la otra, sólo ocupan sitio.
+                   Quitado el 14 dic 2026 a petición del propietario. -->
               <!-- Leer la predicación en otra pestaña. Es un `<a>` de verdad y
                    no un botón con `window.open`: así el navegador ofrece sus
                    propias opciones —abrir, copiar el enlace, mandárselo al
@@ -318,9 +310,6 @@
       </ul>
     {/if}
 
-    {#if aviso}
-      <p class="predici__aviso" role="status">{aviso}</p>
-    {/if}
   {/if}
 </section>
 
@@ -700,14 +689,21 @@
       text-decoration: none;
     }
 
-    &--principal {
-      border-color: var(--color-accent);
-      color: var(--color-accent);
+    /* Borrar es lo único irreversible de esta pantalla, así que se ve desde el
+       principio y no sólo al pasar por encima — en una pantalla táctil «pasar
+       por encima» no existe, y hasta el 14 dic 2026 el botón que borra una
+       predicación para siempre se veía exactamente igual que el que la
+       duplica. En rojo, que es lo que el propietario pidió: «ponerlo en rojo
+       porque es crítico». */
+    &--borrar {
+      border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+      color: var(--color-danger-ink);
     }
 
     &--borrar:hover {
-      border-color: var(--color-marked-favorite);
-      color: var(--color-marked-favorite);
+      border-color: var(--color-danger);
+      background: var(--color-danger-wash);
+      color: var(--color-danger-ink);
     }
 
     &:focus-visible {
@@ -735,14 +731,6 @@
     padding: 2rem 1rem;
     text-align: center;
     color: var(--color-ink-soft);
-  }
-
-  .predici__aviso {
-    margin: 1rem 0 0;
-    text-align: center;
-    font-size: var(--font-size-small);
-    font-weight: 600;
-    color: var(--color-accent);
   }
 
   // ── Formulario de predicación nueva ───────────────────────────────────────

@@ -17,6 +17,7 @@
   import { notesStore } from '../../store/notesStore';
   import { isAuthenticated } from '../../store/authStore';
   import { openAuthMenu } from '../../store/authMenuStore';
+  import { toastExito, toastError } from '../../store/toastStore';
   import { buildBiblePath, getBookSlug } from '../../services/bible-route.service';
   import { selectedBibleVersion } from '../../store/stores';
   import { getBibleVersionConfigOrDefault } from '../../store/stores';
@@ -78,14 +79,8 @@
   let textoEditado = '';
   let colorEditado = COLOR_POR_DEFECTO;
   let guardando = false;
-  let aviso = '';
-  let avisoTimer;
-
-  const mostrar = (texto) => {
-    aviso = texto;
-    clearTimeout(avisoTimer);
-    avisoTimer = setTimeout(() => { aviso = ''; }, 2600);
-  };
+  // Los avisos van a la pila de toasts: se ven aunque la lista sea larga y la
+  // cabecera se haya quedado arriba del todo (ver `toastStore.js`).
 
   const abrirEditor = (note, bookName) => {
     notaEditada = { ...note, bookName };
@@ -109,10 +104,10 @@
       const { book, chapter, verse } = notaEditada;
       const res = await notesStore.save(book, chapter, verse, textoEditado.trim(), colorEditado);
       if (res.ok) {
-        mostrar($_('app.notes.saved'));
+        toastExito($_('app.notes.saved'));
         cerrarEditor();
       } else {
-        mostrar($_(res.error || 'auth.errors.unknown'));
+        toastError($_(res.error || 'auth.errors.unknown'));
       }
     } finally {
       guardando = false;
@@ -154,10 +149,6 @@
   <h1 class="notes-header__title">{$_('app.notes.title')}</h1>
   <p class="notes-header__lead">{$_('app.notes.lead', { count: notesCount })}</p>
 </header>
-
-{#if aviso}
-  <p class="notes-aviso" role="status">{aviso}</p>
-{/if}
 
 {#if !$isAuthenticated}
   <div class="auth-prompt">
@@ -279,16 +270,6 @@
 {/if}
 
 <style lang="scss">
-  .notes-aviso {
-    margin: 0 0 1rem;
-    padding: 0.55rem 0.85rem;
-    border: 1px solid var(--color-line-accent);
-    border-radius: var(--radius-md);
-    background: var(--wash-accent);
-    color: var(--color-accent-ink);
-    font-size: var(--font-size-small);
-    font-weight: 600;
-  }
 
   // ── Editor de la nota ─────────────────────────────────────────────────────
   .editor__campo {

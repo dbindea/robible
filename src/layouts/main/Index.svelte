@@ -10,6 +10,7 @@
   import { buildPublicTopicUrl } from '../../services/topics.service';
   import { isAuthenticated } from '../../store/authStore';
   import { openAuthMenu } from '../../store/authMenuStore';
+  import { toastExito, toastError } from '../../store/toastStore';
   import IconPicker from '../../components/IconPicker.svelte';
   import Icon from '../../components/Icon.svelte';
   import Modal from '../../components/Modal.svelte';
@@ -49,14 +50,8 @@
 
   // ── Publicar un tema ────────────────────────────────────
   let publicando = false;
-  let avisoCompartir = '';
-  let avisoTimer;
-
-  const mostrarAviso = (mensaje) => {
-    avisoCompartir = mensaje;
-    window.clearTimeout(avisoTimer);
-    avisoTimer = window.setTimeout(() => { avisoCompartir = ''; }, 2600);
-  };
+  // Los avisos de compartir van a la pila de toasts (`toastStore.js`): el
+  // panel de compartir se cierra al copiar, y con él se iba el mensaje.
 
   $: enlacePublico = selectedTopic?.isPublic && selectedTopic?.publicSlug
     ? buildPublicTopicUrl(selectedTopic.publicSlug)
@@ -66,7 +61,7 @@
     if (!selectedTopic || publicando) return;
     // Publicar un tema vacío daría una página en blanco a quien abra el enlace.
     if (!selectedTopic.isPublic && selectedVerses.length === 0) {
-      mostrarAviso($_('app.topics.share.needs_verses'));
+      toastError($_('app.topics.share.needs_verses'));
       return;
     }
     publicando = true;
@@ -75,9 +70,9 @@
         ? await topicsStore.unpublish(selectedTopic.id)
         : await topicsStore.publish(selectedTopic.id, $selectedBibleVersion);
       if (res.ok) {
-        mostrarAviso(res.topic?.isPublic ? $_('app.topics.share.published') : $_('app.topics.share.unpublished'));
+        toastExito(res.topic?.isPublic ? $_('app.topics.share.published') : $_('app.topics.share.unpublished'));
       } else {
-        mostrarAviso($_(res.error));
+        toastError($_(res.error));
       }
     } finally {
       publicando = false;
@@ -100,9 +95,9 @@
         document.execCommand('copy');
         campo.remove();
       }
-      mostrarAviso($_('app.topics.share.copied'));
+      toastExito($_('app.topics.share.copied'));
     } catch {
-      mostrarAviso($_('app.topics.share.copy_failed'));
+      toastError($_('app.topics.share.copy_failed'));
     }
   };
 
@@ -481,9 +476,6 @@
               : $_('app.topics.share.private_hint')}
           </p>
 
-          {#if avisoCompartir}
-            <p class="topic-share__aviso" role="status">{avisoCompartir}</p>
-          {/if}
         </div>
 
         {#if selectedVerses.length === 0}
@@ -1132,17 +1124,12 @@
     }
   }
 
-  .topic-share__nota,
-  .topic-share__aviso {
+  .topic-share__nota {
     margin: 0;
     font-size: var(--font-size-tiny);
     color: var(--color-ink-soft);
   }
 
-  .topic-share__aviso {
-    font-weight: 600;
-    color: var(--color-accent);
-  }
 
   // === TOPIC DETAIL ===
   .topic-detail {

@@ -19,6 +19,7 @@
   import { alternarVersion, versionesActivas } from '../../store/bibleVersionsStore';
   import { isAuthenticated, currentUser, nombreVisible, apodoSecundario } from '../../store/authStore';
   import { openAuthMenu } from '../../store/authMenuStore';
+  import { toastExito, toastError } from '../../store/toastStore';
   import { updateProfile, changePassword } from '../../services/auth.service';
   import { getTodayVerse, isEnabled, setEnabled } from '../../services/daily-verse.service';
   import { getLastRead } from '../../services/reading-progress.service';
@@ -39,8 +40,6 @@
   let ultimaLectura = null;
   let avisoDiario = true;
   let cambiandoTipo = false;
-  let aviso = '';
-  let avisoTimer;
 
   // ── Datos personales (opcionales, schema_version 13) ─────────────────────
   // Se leen UNA vez de `$currentUser` en `onMount`, no en un bloque reactivo:
@@ -83,13 +82,11 @@
     robots: 'noindex, follow',
   });
 
-  const mostrar = (texto) => {
-    aviso = texto;
-    clearTimeout(avisoTimer);
-    avisoTimer = setTimeout(() => {
-      aviso = '';
-    }, 2600);
-  };
+  // A la pila de toasts (`toastStore.js`): el perfil es una página larga de
+  // tarjetas y el aviso se escribía arriba del todo, así que quien cambiaba
+  // algo al final no veía nunca la confirmación.
+  const mostrar = (texto) => toastExito(texto);
+  const mostrarMal = (texto) => toastError(texto);
 
   // ── Versículo del día ───────────────────────────────────────────────────
   $: textoVersetul =
@@ -117,19 +114,14 @@
 
   // ── Versiones de la Biblia ────────────────────────────────────────────────
   //
-  // El aviso va aparte del general (`mostrar`) porque sale dentro de su propia
-  // tarjeta: puesto arriba del todo, quien acaba de pulsar un interruptor del
-  // final de la página no lo veía.
-  let avisoVersiones = '';
-  let avisoVersionesTimer;
-
+  // Ya no hace falta un aviso propio para esta tarjeta: el toast se ve esté
+  // donde esté el interruptor que se acaba de pulsar, que era justo el motivo
+  // por el que éste vivía aparte del general.
   const cambiarVersion = (valor) => {
     const { ok, motivo } = alternarVersion(valor, $selectedBibleVersion);
-    window.clearTimeout(avisoVersionesTimer);
-    avisoVersiones = ok ? '' : $_(motivo === 'activa' ? 'app.profile.versions_reading' : 'app.profile.versions_last');
-    if (avisoVersiones) {
-      avisoVersionesTimer = window.setTimeout(() => (avisoVersiones = ''), 4000);
-    }
+    // Es una guarda —no se puede apagar la versión que se está leyendo, ni
+    // dejarlas todas apagadas—, así que va en rojo: la acción no ha ocurrido.
+    if (!ok) toastError($_(motivo === 'activa' ? 'app.profile.versions_reading' : 'app.profile.versions_last'));
   };
 
   // Se compara contra `$memorizeStore` escrito tal cual y no con un helper:
@@ -150,7 +142,7 @@
     const estaba = memorizandoElDelDia;
     const res = await memorizeStore.toggle(book, chapter, verse);
     if (!res.ok) {
-      mostrar($_(res.error));
+      mostrarMal($_(res.error));
       return;
     }
     mostrar($_(estaba ? 'app.memorize.removed' : 'app.memorize.added'));
@@ -214,7 +206,7 @@
           });
 
       if (!res.ok) {
-        mostrar($_(res.error));
+        mostrarMal($_(res.error));
         // El permiso puede haber pasado a «denegado» en esta misma llamada.
         pushDenegado = pushService.permiso() === 'denied';
       } else {
@@ -252,10 +244,10 @@
         currentUser.set(res.user);
         mostrar($_('app.profile.type_changed'));
       } else {
-        mostrar($_(res.error || 'app.profile.type_failed'));
+        mostrarMal($_(res.error || 'app.profile.type_failed'));
       }
     } catch {
-      mostrar($_('app.profile.type_failed'));
+      mostrarMal($_('app.profile.type_failed'));
     } finally {
       cambiandoTipo = false;
     }
@@ -288,10 +280,10 @@
         editandoLema = false;
         mostrar($_('app.profile.motto.saved'));
       } else {
-        mostrar($_(res.error || 'app.profile.motto.failed'));
+        mostrarMal($_(res.error || 'app.profile.motto.failed'));
       }
     } catch {
-      mostrar($_('app.profile.motto.failed'));
+      mostrarMal($_('app.profile.motto.failed'));
     } finally {
       guardandoLema = false;
     }
@@ -309,7 +301,7 @@
   const guardarContrasena = async () => {
     if (cambiandoContrasena) return;
     if (contrasenas.nueva !== contrasenas.repetida) {
-      mostrar($_('app.profile.password.mismatch'));
+      mostrarMal($_('app.profile.password.mismatch'));
       return;
     }
     cambiandoContrasena = true;
@@ -321,10 +313,10 @@
         contrasenas = { actual: '', nueva: '', repetida: '' };
         mostrar($_('app.profile.password.changed'));
       } else {
-        mostrar($_(res.error || 'app.profile.password.failed'));
+        mostrarMal($_(res.error || 'app.profile.password.failed'));
       }
     } catch {
-      mostrar($_('app.profile.password.failed'));
+      mostrarMal($_('app.profile.password.failed'));
     } finally {
       cambiandoContrasena = false;
     }
@@ -364,10 +356,10 @@
         cuenta = { nickname: res.user.nickname || '', email: res.user.email || '', contrasena: '' };
         mostrar($_('app.profile.account.saved'));
       } else {
-        mostrar($_(res.error || 'app.profile.account.failed'));
+        mostrarMal($_(res.error || 'app.profile.account.failed'));
       }
     } catch {
-      mostrar($_('app.profile.account.failed'));
+      mostrarMal($_('app.profile.account.failed'));
     } finally {
       guardandoCuenta = false;
     }
@@ -382,10 +374,10 @@
         currentUser.set(res.user);
         mostrar($_('app.profile.personal.saved'));
       } else {
-        mostrar($_(res.error || 'app.profile.personal.failed'));
+        mostrarMal($_(res.error || 'app.profile.personal.failed'));
       }
     } catch {
-      mostrar($_('app.profile.personal.failed'));
+      mostrarMal($_('app.profile.personal.failed'));
     } finally {
       guardandoDatos = false;
     }
@@ -510,10 +502,6 @@
         </p>
       </div>
     </header>
-
-    {#if aviso}
-      <p class="perfil__aviso" role="status">{aviso}</p>
-    {/if}
 
     <div class="perfil__rejilla">
       <!-- ── Versículo del día ──────────────────────────────────────── -->
@@ -668,9 +656,6 @@
           {/each}
         </ul>
 
-        {#if avisoVersiones}
-          <p class="tarjeta__aviso" role="status">{avisoVersiones}</p>
-        {/if}
       </article>
 
       <!-- ── Tipo de cuenta ─────────────────────────────────────────── -->
@@ -1126,16 +1111,6 @@
     color: var(--color-on-primary);
   }
 
-  .perfil__aviso {
-    margin: 0 0 1rem;
-    padding: 0.55rem 0.85rem;
-    border: 1px solid var(--color-line-accent);
-    border-radius: var(--radius-md);
-    background: var(--wash-accent);
-    color: var(--color-accent-ink);
-    font-size: var(--font-size-small);
-    font-weight: 600;
-  }
 
   // ── Rejilla de tarjetas ───────────────────────────────────────────────────
   .perfil__rejilla {
@@ -1188,13 +1163,6 @@
     line-height: 1.45;
   }
 
-  .tarjeta__aviso {
-    margin: 0.6rem 0 0;
-    color: var(--color-danger-ink);
-    font-size: 0.82rem;
-    font-weight: 600;
-    line-height: 1.4;
-  }
 
   // ── Versiones de la Biblia ────────────────────────────────────────────────
   .versiones {
