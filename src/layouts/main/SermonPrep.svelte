@@ -959,9 +959,14 @@
   };
 
   /** El campo de vuelta a la cadena que guarda la schiță: una línea por frase,
-   *  separadas por una línea en blanco, que es como las escribe
-   *  `generateOutline`. */
-  const campoDeTexto = (texto) => textoAClaves(texto).join('\n\n');
+   *  que es como las escribe `generateOutline`.
+   *
+   *  Con `\n` y no con `\n\n` desde el 14 dic 2026: una línea en blanco dejó de
+   *  ser el separador entre frases y pasó a ser el hueco de media línea que el
+   *  predicador deja a mano, así que `textoAClaves` la conserva. Uniendo con dos
+   *  saltos, cada guardado habría convertido todas las frases en huecos y además
+   *  habría ido doblándolos a cada vuelta. */
+  const campoDeTexto = (texto) => textoAClaves(texto).join('\n');
 
   const crearSchita = async () => {
     // Se genera una sola vez desde la estructura ya escrita. No se regenera
@@ -3870,11 +3875,19 @@
     }
 
     // La ilustración se distingue del resto sin gritar: es material de apoyo.
+    //
+    // **Sin cursiva desde el 14 dic 2026.** La llevaba, y con ella la cursiva
+    // dejaba de significar nada dentro de ese campo: en todo el documento —y en
+    // los dos PDF— la cursiva es «esto es un versículo citado», así que al
+    // insertar una referencia dentro de la ilustración el versículo salía igual
+    // que el párrafo que lo rodea. «Si pongo una referencia, un versículo, todo
+    // lo demás del texto me sale en cursiva al igual que el versículo», 14 dic
+    // 2026. El filete y la media tinta ya distinguen la ilustración, y son las
+    // dos señales que usa también la página pública.
     :global(.documento__parrafo--ilustra) {
       padding-left: 0.75rem;
       border-left: 2px solid var(--color-line);
       color: var(--color-ink-soft);
-      font-style: italic;
     }
   }
 
