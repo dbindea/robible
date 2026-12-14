@@ -48,7 +48,19 @@ import {
 // medía 515 pt sobre un ancho útil de 495).
 const A4_ANCHO = 595.28;
 const A4_ALTO = 841.89;
-const MARGEN = 52;
+
+// El margen del folio bajó de 52 a 36 pt el 14 dic 2026: «ganemos espacio de
+// los márgenes laterales», con un sermón de ocho páginas recién impreso. 36 pt
+// son 12,7 mm — por encima del borde muerto de cualquier impresora doméstica
+// (unos 5 mm) y de lo que se come una grapadora, que es lo que de verdad limita
+// aquí: este folio se grapa y se lee en el atril.
+//
+// No baja más porque el ancho de línea también tiene un límite de legibilidad:
+// a 11 pt, 523 pt de caja son unos 95 caracteres por renglón, ya por encima de
+// los 65-75 que se recomiendan para texto corrido. Ensancharlo más ahorraría
+// papel y costaría saltos de línea perdidos justo cuando se levanta la vista
+// hacia la congregación y se vuelve al papel.
+const MARGEN = 36;
 const ANCHO_UTIL = A4_ANCHO - MARGEN * 2;
 
 // Apaisado y a dos columnas con un canal por el medio.
@@ -142,9 +154,14 @@ const T = {
   elipsis: 6,
 };
 
-// Interlineado del cuerpo. 1.35 era correcto y quedaba apretado para leer en
-// voz alta: el ojo salta de línea, y en el atril un salto se nota.
-const INTERLINEA = 1.45;
+// Interlineado del cuerpo. 1.35 quedaba apretado para leer en voz alta —el ojo
+// salta de línea, y en el atril un salto se nota—, así que subió a 1.45.
+//
+// Baja a 1.38 el 14 dic 2026, que es el «un poquitín» que se pidió: sigue por
+// encima del 1.35 que ya se probó y se descartó, y cada punto de interlineado
+// que se quita son ~3 líneas de página. No se toca el de las citas, que van más
+// apretadas por su cuenta.
+const INTERLINEA = 1.38;
 
 // El carril.
 //
@@ -302,20 +319,29 @@ const bloqueCitado = (label, cuerpo, opciones = {}) => {
 
   // ── Dos formas de la misma cita ──
   //
-  // Apiladas (el folio de la predicación): la referencia en su renglón y el
-  // texto debajo. Se lee de cerca y con calma.
+  // **En línea**: la referencia en negrita delante del texto, en el mismo
+  // párrafo; si no cabe en un renglón, sigue en los que haga falta. Es la forma
+  // de la cartilla desde el 27 nov 2026 y la del folio desde el 14 dic 2026, y
+  // las dos veces por el mismo motivo y con las mismas palabras — «las
+  // referencias ocupan demasiado»—. Es verdad: apilada, cada versículo gastaba
+  // un renglón entero sólo en decir de dónde era, más el aire de encima y de
+  // debajo. En un folio con veinte citas eso es una página larga de papel.
   //
-  // **En línea** (la cartilla, desde el 27 nov 2026): la referencia en negrita
-  // delante del texto, todo en un solo renglón. Lo pidió el propietario
-  // después de imprimir la schiță —«las referencias ocupan mucho»— y es
-  // verdad: cada versículo gastaba dos renglones y un tercio de la altura de
-  // una cara se iba en citas. La barra azul se queda, que es lo que distingue
-  // un versículo de una idea marcada (ver la trampa 70).
+  // Apilada (sólo el pasaje de la predicación, `bloquePericopa`): la referencia
+  // en su renglón y el texto debajo. Ahí sí se justifica — es el texto que se
+  // lee en voz alta, lleva su rótulo y aparece una sola vez.
+  //
+  // La barra azul se queda en las dos, que es lo que distingue un versículo de
+  // una idea marcada (ver la trampa 70).
   const contenido = opciones.enLinea
     ? [
         {
           text: [
-            ...(label ? [{ text: label, bold: true, color: ACENTO }, { text: ' ' }] : []),
+            // El espacio va PEGADO a la referencia y no como run aparte: un
+            // `{ text: ' ' }` suelto es un nodo de texto en blanco, y hay un
+            // test que los prohíbe porque un renglón vacío impreso fue un fallo
+            // real. En negrita no se nota: un espacio no tiene trazo.
+            ...(label ? [{ text: `${label} `, bold: true, color: ACENTO }] : []),
             ...runsDelCuerpo.map((r) => ({
               ...r,
               ...(opciones.italics === false ? {} : { italics: true }),
@@ -398,7 +424,22 @@ const bloqueCitado = (label, cuerpo, opciones = {}) => {
  * Un versículo de apoyo, con su texto impreso: en papel no se puede tocar la
  * referencia para abrirla, así que si el texto no está aquí no está.
  */
-const bloqueVersiculo = (ref) => bloqueCitado(ref.label, ref.text || '', { color: GRIS });
+// Los «Versete de sprijin» del pie de cada punto. En línea desde el 14 dic
+// 2026: son los que más se repiten —dos o tres por punto— y apilados gastaban
+// dos renglones cada uno para decir cuatro palabras.
+//
+// Y con menos aire entre ellos que una cita del cuerpo: son una LISTA, no tres
+// bloques sueltos. Con los 7 pt de arriba y los 7 de abajo del valor por
+// defecto, cada par de versículos dejaba un hueco de 14 pt — más alto que el
+// renglón que separaba.
+const bloqueVersiculo = (ref) =>
+  bloqueCitado(ref.label, ref.text || '', {
+    color: GRIS,
+    enLinea: true,
+    fontSize: T.cita,
+    lineHeight: 1.3,
+    margin: [CARRIL + SANGRIA_CITA, 3, 0, 3],
+  });
 
 /**
  * El pasaje de la predicación, al principio del folio.
@@ -482,7 +523,8 @@ const cuerpoDeCampo = (texto, opciones = {}) =>
     // señalar sobre qué palabra va el punto. Era la única rama de este
     // troceado que no pasaba por la segmentación, así que ahí —y sólo ahí—
     // el asterisco salía impreso, mientras en pantalla se veía la negrita.
-    if (b.tipo === 'cita') return bloqueCitado(b.label, runsDeTexto(b.texto), { color: GRIS });
+    if (b.tipo === 'cita')
+      return bloqueCitado(b.label, runsDeTexto(b.texto), { color: GRIS, enLinea: true, fontSize: T.cita, lineHeight: 1.3 });
     return {
       // Alineado a la izquierda, no justificado: justificar con la tipografía y
       // el ancho de este documento abría ríos de espacio en blanco entre

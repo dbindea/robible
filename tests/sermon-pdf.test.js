@@ -343,7 +343,10 @@ test('un versículo citado se imprime en una tabla con barra a la izquierda', ()
   assert.deepEqual(celda.border, [true, false, false, false], 'la celda sólo pide el borde de la barra');
 
   const trozos = trozosDe(definirPredica({ title: 'T' }, contenido));
-  const etiqueta = trozos.find((t) => t.text === 'Ioan 3:16');
+  // El espacio va pegado a la referencia desde que la cita es de una línea: un
+  // `{ text: ' ' }` suelto sería un nodo de texto en blanco, y hay un test más
+  // abajo que los prohíbe.
+  const etiqueta = trozos.find((t) => t.text.trim() === 'Ioan 3:16');
   const texto = trozos.find((t) => t.text === 'Fiindcă atât de mult…');
   assert.ok(etiqueta?.bold, 'la referencia va en negrita');
   assert.ok(texto?.italics, 'el texto del versículo va en cursiva');
@@ -880,18 +883,20 @@ test('en la schiță la referencia y el versículo van en el MISMO renglón', ()
   const dentro = cita.table.body[0][0].stack;
   assert.equal(dentro.length, 1, `la cita de la cartilla es un solo renglón: ${JSON.stringify(dentro)}`);
 
-  const [etiqueta, , texto] = dentro[0].text;
-  assert.equal(etiqueta.text, '1 Corinteni 2:12');
+  const [etiqueta, texto] = dentro[0].text;
+  assert.equal(etiqueta.text.trim(), '1 Corinteni 2:12');
   assert.equal(etiqueta.bold, true, 'la referencia va en negrita');
   assert.ok(texto.italics, 'y el texto del versículo en cursiva, como siempre');
   assert.ok(dentro[0].fontSize < 15, 'un par de puntos por debajo de las ideas');
   assert.deepEqual(cita.table.body[0][0].border, [true, false, false, false], 'la barra se queda');
 });
 
-test('en el folio de la predicación la cita SIGUE siendo de dos renglones', () => {
-  // Son dos documentos con dos trabajos distintos: la cartilla se mira de reojo
-  // desde el atril y la referencia es un recordatorio; el folio se lee de cerca
-  // y la referencia encabeza el pasaje.
+test('en el folio la cita también va en línea, con su barra', () => {
+  // Estuvo apilada hasta el 14 dic 2026, cuando el propietario imprimió un
+  // sermón de ocho páginas: «las referencias ocupan demasiado, intentar hacerlas
+  // como en la schiță». Es el mismo cambio que se le hizo a la cartilla el 27
+  // nov y por el mismo motivo — apilada, cada versículo gasta un renglón entero
+  // sólo en decir de dónde es.
   const contenido = {
     version: 1,
     structure: [{ id: 'p1', title: 'Punct', refs: [], subpoints: [] }],
@@ -902,7 +907,44 @@ test('en el folio de la predicación la cita SIGUE siendo de dos renglones', () 
     conclusion: '',
   };
   const [cita] = tablasDe(definirPredica({ title: 'T' }, contenido));
-  assert.equal(cita.table.body[0][0].stack.length, 2, 'la referencia encima y el texto debajo');
+  const dentro = cita.table.body[0][0].stack;
+  assert.equal(dentro.length, 1, `un solo nodo: la referencia y el texto en el mismo párrafo: ${JSON.stringify(dentro)}`);
+
+  const [etiqueta, texto] = dentro[0].text;
+  assert.equal(etiqueta.text.trim(), 'Ioan 3:16');
+  assert.equal(etiqueta.bold, true, 'la referencia va en negrita');
+  assert.ok(texto.italics, 'y el texto del versículo en cursiva');
+  // La barra es lo que distingue un versículo de una idea marcada (trampa 70),
+  // y no se va con el cambio de forma.
+  assert.deepEqual(cita.table.body[0][0].border, [true, false, false, false], 'la barra se queda');
+});
+
+test('el pasaje de la predicación SÍ se queda apilado', () => {
+  // La excepción, y tiene su motivo: aparece una sola vez, lleva su propio
+  // rótulo y es el texto que se lee en voz alta, no un recordatorio. Ahí la
+  // referencia encima no cuesta papel y encabeza el pasaje.
+  const contenido = {
+    version: 1,
+    structure: [],
+    development: {},
+    intro: '',
+    conclusion: '',
+  };
+  const definicion = definirPredica(
+    {
+      title: 'T',
+      reference: 'Ioan 1:1-2',
+      pericope: [
+        { numero: 1, texto: 'La început era Cuvântul' },
+        { numero: 2, texto: 'El era la început cu Dumnezeu' },
+      ],
+    },
+    contenido,
+    { passage: 'TEXTUL BIBLIC' },
+  );
+  const [pasaje] = tablasDe(definicion);
+  assert.ok(pasaje, 'el pasaje no se dibujó');
+  assert.equal(pasaje.table.body[0][0].stack.length, 2, 'el rótulo encima y el pasaje debajo');
 });
 
 // ── El hueco en blanco del pie de cada cara ────────────────────────────────
