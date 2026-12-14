@@ -53,6 +53,7 @@
           >{#each g.partes as p, j (j)}{#if p.bold}<strong>{p.texto}</strong>{:else if p.italica}<em>{p.texto}</em
               >{/if}{/each}</span
         >{:else if g.bold}<strong>{g.texto}</strong>{:else if g.italica}<em>{g.texto}</em
+        >{:else if g.elipsis}<span class="texto-formateado__corte">{g.texto}</span
         >{:else}{g.texto}{/if}{/each}{:else}{#each bloques as b, i (i)}{#if b.tipo === 'subtitulo'}<span
           class="texto-formateado__subtitulo">{b.texto}</span
         >{:else if b.tipo === 'cita'}<span class="texto-formateado__verso"
@@ -64,6 +65,7 @@
                 >{#each g.partes as p, k (k)}{#if p.bold}<strong>{p.texto}</strong>{:else if p.italica}<em>{p.texto}</em
                     >{/if}{/each}</span
               >{:else if g.bold}<strong>{g.texto}</strong>{:else if g.italica}<em>{g.texto}</em
+              >{:else if g.elipsis}<span class="texto-formateado__corte">{g.texto}</span
               >{:else}{g.texto}{/if}{/each}</span
         >{/if}{/each}{/if}</span
 >
@@ -118,6 +120,17 @@
     padding-left: 0.85rem;
     border-left: 3px solid var(--color-accent);
     color: var(--color-ink-soft);
+  }
+
+  /* Los puntos suspensivos con los que una línea de la schiță anuncia el texto
+     que se saltó antes de cada negrita. Pequeños y discretos: son una señal de
+     corte, no algo que se predique. En el PDF van a 6 pt fijos (`T.elipsis`);
+     aquí son proporcionales porque el mismo componente pinta el Modo Amvon, que
+     se lee a medio metro — 6 px ahí no se verían. */
+  .texto-formateado__corte {
+    font-size: 0.5em;
+    color: var(--color-ink-soft);
+    vertical-align: 0.15em;
   }
 
   .texto-formateado__verso-ref {

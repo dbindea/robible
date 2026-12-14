@@ -189,7 +189,10 @@ test('la schiță se genera desde la estructura ya escrita', () => {
   assert.equal(o.idea, 'Auzirea plus împlinirea');
   assert.equal(o.points.length, 2, 'no debe perder ningún punto');
   assert.equal(o.points[0].title, 'OMUL ÎNȚELEPT ASCULTĂ', 'los títulos van en mayúsculas para el púlpito');
-  assert.equal(o.application, 'Să pună în practică ce aud');
+  // Recortada, aunque sea corta y aunque sea la única: desde el 14 dic 2026
+  // ninguna frase de la cartilla sale entera (`PORCION_MAXIMA`). Una frase
+  // escrita tal cual es texto para leer, y lo que se lleva al atril es una guía.
+  assert.equal(o.application, 'Să pună în practică…');
 });
 
 test('la schiță de una predicación real cabe en el púlpito', () => {
@@ -246,12 +249,17 @@ test('el recuento de la schiță cuenta lo que se LEE, no la sintaxis', () => {
 test('un propósito largo no se cuela entero en la schiță', () => {
   // El propósito se escribe con calma en el estudio y puede ocupar un párrafo.
   // Volcarlo tal cual convertiría la schiță en el resumen largo que no debe ser.
+  //
+  // El tope se mide en CARACTERES y no en palabras desde el 14 dic 2026: lo que
+  // hay que llenar es un renglón impreso, y ocho palabras cortas y ocho largas
+  // no ocupan lo mismo. Ésta es la frase más larga de su grupo —es la única— así
+  // que le toca el renglón entero, que son los ~64 caracteres de la columna.
   const c = emptyContent();
   c.idea.purpose = 'Quiero que el oyente entienda que la obediencia no es opcional, que la crea de verdad en su corazón, y que actúe en consecuencia toda la semana.';
   const o = generateOutline(c);
   assert.ok(
-    countWords(o.application) <= 9,
-    `la aplicación debería ir recortada, tiene ${countWords(o.application)} palabras`,
+    o.application.length <= 66 && o.application.endsWith('…'),
+    `la aplicación debería caber en un renglón y avisar del corte: "${o.application}"`,
   );
 });
 
@@ -560,18 +568,22 @@ test('la schiță combina el comienzo de la frase con lo marcado, no uno u otro'
   };
 
   const o = generateOutline(c);
-  // La regla cambió el 2 nov 2026: sin nada marcado entran ocho palabras —y la
-  // frase entera si acaba en diez o menos, que es el caso de la primera—; con
-  // algo marcado, hasta cinco palabras de arranque más lo marcado. Los puntos
-  // suspensivos sólo si de verdad se ha quedado texto fuera, y en la segunda
-  // frase no queda nada: cinco palabras y la marca es la frase completa.
+  // La regla del 14 dic 2026: sin nada marcado, la frase se recorta a la parte
+  // del renglón que le toca por su longitud; con algo marcado, tres palabras
+  // PRINCIPALES de arranque más lo marcado.
+  //
+  // «Pero que importa» se queda sin «lo» ni «es», que es lo que se pidió —
+  // palabras de dos letras no sitúan la frase y ocupan sitio. Y no lleva puntos
+  // suspensivos delante de la marca porque no se ha dejado fuera ninguna
+  // palabra principal: unos puntos que no tapan nada mandan al predicador a
+  // buscar un texto que no existe.
   assert.deepEqual(o.points[0].keywords, [
-    'Una primera frase larga que el corte automático cogería entera',
-    'Pero lo que importa es *la roca*',
+    'Una primera frase larga que el corte…',
+    'Pero que importa *la roca*',
   ]);
 });
 
-test('la regla de ocho a diez palabras: diez van enteras, once se cortan', () => {
+test('una frase se recorta a la parte del renglón que le toca', () => {
   const claves = (explain) => {
     const c = emptyContent();
     const p = newPoint('Punct');
@@ -580,14 +592,79 @@ test('la regla de ocho a diez palabras: diez van enteras, once se cortan', () =>
     return generateOutline(c).points[0].keywords;
   };
 
-  // Nueve palabras: entera y sin puntos suspensivos, que es lo que significa
-  // «entre ocho y diez» — cortar a ocho una frase de nueve es tonto.
+  // Sola en su grupo, una frase es la más larga y le toca el 100 % del renglón
+  // (~64 caracteres)… pero el techo de `PORCION_MAXIMA` manda: ni la más larga
+  // sale entera. 49 caracteres se quedan en 29.
   assert.deepEqual(claves('Nouă cuvinte exacte are această frază de aici acum'), [
-    'Nouă cuvinte exacte are această frază de aici acum',
+    'Nouă cuvinte exacte are…',
   ]);
-  // Once: se queda en ocho y avisa con los puntos suspensivos.
-  assert.deepEqual(claves('Unsprezece cuvinte are această frază ca să se vadă cum se taie'), [
-    'Unsprezece cuvinte are această frază ca să se…',
+
+  // Dos frases en el mismo grupo: la corta se recorta MÁS, en proporción a lo
+  // que mide contra la larga. Es la regla 1 — lo que se ve de cada línea dice
+  // de un vistazo cuánto texto hay debajo.
+  const dos = claves(
+    'Aceasta este fraza cea mai lungă din tot grupul și ocupă un rând întreg al cartonașului. Iar aceasta este mai scurtă dar intră.',
+  );
+  assert.equal(dos.length, 2);
+  assert.ok(dos[0].length > dos[1].length, `la larga debería enseñar más: ${JSON.stringify(dos)}`);
+  assert.ok(dos.every((l) => l.endsWith('…')), 'las dos van recortadas');
+});
+
+test('una frase corta no se recorta hasta dejarla ilegible', () => {
+  // El suelo de `PALABRAS_MINIMAS`: por debajo de cuatro palabras no hay nada
+  // que resumir, y «Prima…» no es más breve que «Prima frază», es ilegible.
+  const c = emptyContent();
+  const p = newPoint('Punct');
+  c.structure.push(p);
+  c.development[p.id] = { explain: 'Prima frază. A doua frază.', illustrate: '', apply: '', refs: [] };
+
+  assert.deepEqual(generateOutline(c).points[0].keywords, ['Prima frază', 'A doua frază']);
+});
+
+test('una frase sin marcar es secundaria: con énfasis en el grupo, la corta no entra', () => {
+  // La regla 3, y es la que más texto quita de la cartilla. La pidió el
+  // propietario señalando una frase suya: «son frases secundarias que no
+  // necesariamente las necesito en la schiță». Si él ha marcado dónde está lo
+  // importante, una frase de apoyo sin marcar sobra en el atril.
+  const claves = (explain) => {
+    const c = emptyContent();
+    const p = newPoint('Punct');
+    c.structure.push(p);
+    c.development[p.id] = { explain, illustrate: '', apply: '', refs: [] };
+    return generateOutline(c).points[0].keywords;
+  };
+
+  const largaConMarca =
+    'Poporul acesta a fost pregătit de Dumnezeu din vreme pentru a primi *Cuvântul întrupat* la plinirea vremii';
+  const secundaria = 'Poporul evreu era un popor pregătit din timp';
+
+  const con = claves(`${largaConMarca}. ${secundaria}.`);
+  assert.equal(con.length, 1, `la secundaria debería quedarse fuera: ${JSON.stringify(con)}`);
+  assert.ok(con[0].includes('*Cuvântul întrupat*'));
+
+  // Pero sin una sola marca ni cita en todo el grupo, la regla NO se aplica: el
+  // predicador no usa asteriscos y dejarle la schiță vacía es mucho peor que
+  // dejársela larga.
+  const sin = claves(`Prima frază lungă fără nicio marcă în tot grupul acesta. ${secundaria}.`);
+  assert.equal(sin.length, 2, `sin énfasis entran las dos: ${JSON.stringify(sin)}`);
+});
+
+test('varias marcas en una frase salen separadas, cada una con sus puntos', () => {
+  // El propietario: «si en una frase marco varios textos en negrita, en el
+  // resumen me los pones todos juntos y esto me confunde». Pegadas una detrás
+  // de otra parecían una frase suya; con los puntos delante se ven como lo que
+  // son, tres trozos sueltos de una frase.
+  const c = emptyContent();
+  const p = newPoint('Punct');
+  c.structure.push(p);
+  c.development[p.id] = {
+    explain:
+      'Dar pentru aceasta, noi pe *durata vietii* noastre va trebui sa *experimentam* innoirea, adica noua viata numita *Nasterea din Nou*.',
+    illustrate: '', apply: '', refs: [],
+  };
+
+  assert.deepEqual(generateOutline(c).points[0].keywords, [
+    'Dar pentru aceasta …*durata vietii* …*experimentam* …*Nasterea din Nou*',
   ]);
 });
 
@@ -626,7 +703,10 @@ test('una marca más allá del recorte de palabras se añade igualmente', () => 
   // El arranque son las palabras de ANTES de la marca, nunca las de dentro: si
   // se contaran desde el principio de la frase, «cuatro cinco» saldría dos
   // veces, una en el arranque y otra en negrita.
-  assert.deepEqual(o.points[0].keywords, ['Uno dos tres… *cuatro cinco seis siete*']);
+  //
+  // Sin puntos suspensivos: las tres palabras de arranque son justo las que
+  // había delante de la marca, así que no se ha dejado nada fuera.
+  assert.deepEqual(o.points[0].keywords, ['Uno dos tres *cuatro cinco seis siete*']);
 });
 
 test('sin nada marcado, la schiță sigue cortando como antes', () => {
@@ -865,12 +945,16 @@ test('una marca que no es una referencia sigue siendo una marca', () => {
     return generateOutline(c).points[0].keywords[0];
   };
 
-  assert.equal(linea('*Isaia 53 sacrificiul* este ceea ce vedem'), '*Isaia 53 sacrificiul*');
-  assert.equal(linea('*400 ani* de tăcere a lui Dumnezeu'), '*400 ani*');
-  assert.equal(linea('*LOGOS* este numele grecesc al Cuvântului'), '*LOGOS*');
+  // Y la línea no se queda en la marca pelada: cuando la marca ABRE la frase no
+  // hay arranque que la sitúe, así que sigue con lo que viene detrás (las mismas
+  // tres palabras principales). Antes llegaban al atril como «LOGOS» a secas.
+  assert.equal(linea('*Isaia 53 sacrificiul* este ceea ce vedem'), '*Isaia 53 sacrificiul* este ceea vedem');
+  assert.equal(linea('*400 ani* de tăcere a lui Dumnezeu'), '*400 ani* tăcere lui Dumnezeu');
+  assert.equal(linea('*LOGOS* este numele grecesc al Cuvântului'), '*LOGOS* este numele grecesc…');
   // Y una referencia que NO abre la frase es una referencia citada de pasada,
-  // no el versículo que se va a leer.
-  assert.equal(linea('Textul de azi este *Ioan 1:1-14*'), 'Textul de azi este *Ioan 1:1-14*');
+  // no el versículo que se va a leer. El arranque pierde el «de», que es una
+  // palabra menuda: tres palabras principales, que es lo que se pidió.
+  assert.equal(linea('Textul de azi este *Ioan 1:1-14*'), 'Textul azi este *Ioan 1:1-14*');
 });
 
 test('el Modo Amvon puede sacar la etiqueta pelada de una referencia', () => {
@@ -929,4 +1013,25 @@ test('generateOutline deja el título y la idea limpios, pero conserva la marca 
   assert.equal(punto.title, 'EL PASTOR QUE CUIDA');
   assert.ok(!outline.idea.includes('*'), `la idea conserva asteriscos: ${outline.idea}`);
   assert.deepEqual(punto.keywords, ['No me faltará nada', 'David escribe como *pastor*']);
+});
+
+test('marcar dos veces seguidas desmarca, no dobla los asteriscos', () => {
+  // Después de marcar, lo que queda seleccionado son los asteriscos incluidos,
+  // así que la segunda pulsación llega con la marca DENTRO de la selección y no
+  // alrededor. Sin tratar ese caso salía `**palabra**`, que ningún pintor
+  // reconoce como marca: los asteriscos acababan impresos en la cartilla.
+  //
+  // Es fácil de encontrar desde que existe el atajo de teclado (Ctrl+N), donde
+  // pulsar dos veces es un gesto normal.
+  const texto = 'Dar pentru aceasta';
+  const primera = alternarMarca(texto, 0, 10);
+  assert.equal(primera.texto, '*Dar pentru* aceasta');
+
+  // La segunda, con lo que la primera dejó seleccionado.
+  const segunda = alternarMarca(primera.texto, primera.desde, primera.hasta);
+  assert.equal(segunda.texto, texto, 'volver a pulsar tiene que dejarlo como estaba');
+  assert.equal(segunda.texto.slice(segunda.desde, segunda.hasta), 'Dar pentru');
+
+  // Y la forma de siempre —selección por dentro de los asteriscos— sigue igual.
+  assert.equal(alternarMarca('*Dar pentru* aceasta', 1, 11).texto, texto);
 });

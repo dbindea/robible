@@ -64,6 +64,13 @@ const MARGEN_SCHITA = 14;
 const CANAL_SCHITA = 30;
 const ANCHO_COLUMNA_SCHITA = (A4_ALTO - MARGEN_SCHITA * 2 - CANAL_SCHITA) / 2;
 
+// Lo que se aparta un rótulo del predicador dentro de la columna de la cartilla
+// («escríbelos con tabulador»). No son los 36 pt de un tabulador de máquina de
+// escribir: en una columna de 392 pt eso sería casi una décima parte del ancho,
+// y el rótulo —que va en mayúsculas y ocupa un 50 % más por carácter— se
+// partiría en dos renglones. 14 pt son 5 mm, bastante para verlo apartado.
+const TABULADOR = 14;
+
 // ── La serif de la cartilla ───────────────────────────────────────────────
 //
 // Tinos: Times New Roman de licencia abierta, misma métrica. Se empotra desde
@@ -126,6 +133,13 @@ const T = {
   // recordatorio de qué versículo toca— así que puede leerse un punto por
   // debajo de las ideas sin perder nada en el atril.
   schitaCita: 13,
+  // Los puntos suspensivos con los que una línea de la schiță anuncia el texto
+  // que se ha saltado antes de cada negrita. **Fijos**, no escalados con el
+  // resto: lo que se pidió es que «no ocupen mucho», y 6 pt es ya el mínimo con
+  // el que tres puntos se siguen leyendo como tres puntos. Creciendo con la
+  // escala se comerían el sitio de una palabra de verdad justo en la cartilla
+  // grande, que es la que se lleva al atril.
+  elipsis: 6,
 };
 
 // Interlineado del cuerpo. 1.35 era correcto y quedaba apretado para leer en
@@ -261,6 +275,9 @@ const runsDeTexto = (texto, opciones = {}) =>
     text: s.texto,
     ...(s.bold || opciones.bold ? { bold: true } : {}),
     ...(s.italica ? { italics: true } : {}),
+    // Los puntos suspensivos de un corte van pequeños y en gris: señalan que
+    // falta texto sin robarle sitio al que sí está (ver `T.elipsis`).
+    ...(s.elipsis ? { fontSize: T.elipsis, color: GRIS, bold: false } : {}),
   }));
 
 /**
@@ -989,7 +1006,13 @@ const nodosDeBloques = (bloques, E = ESCALA_NATURAL) =>
           fontSize: E.clave,
           bold: true,
           characterSpacing: 0.4,
-          margin: [0, E.m(7), 0, E.m(3)],
+          // Sangrado, que es lo que el propietario pidió como «con tabulador»:
+          // las demás líneas de la cartilla arrancan con su guion, y un rótulo
+          // empieza justo donde ellas tienen ese guion. Apartado, se encuentra
+          // sin leer, que es para lo que sirve un rótulo en el atril. El aire
+          // de arriba y las mayúsculas ya estaban; esto es la tercera señal,
+          // y la única que se ve con el papel a medio metro.
+          margin: [TABULADOR, E.m(7), 0, E.m(3)],
         },
       };
     }
