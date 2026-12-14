@@ -418,3 +418,43 @@ export const fetchPublicSeries = async () => {
 
 export const buildPublicSermonUrl = (slug) =>
   typeof window === 'undefined' ? '' : `${window.location.origin}/predica/${encodeURIComponent(slug)}`;
+
+// ── Las rutas del cuaderno ────────────────────────────────────────────────
+//
+// Viven aquí y no en `Main.svelte` porque son reglas puras y conviene poder
+// probarlas: son la diferencia entre que un enlace abra la predicación en
+// limpio o la deje en el formulario de preparación, y eso no da ningún error
+// cuando se rompe. El resto de la detección de rutas sigue en `Main.svelte`
+// (no hay router, ver la trampa 11).
+//
+//   /predicile-mele/<id>           → la preparación
+//   /predicile-mele/<id>/document  → la predicación en limpio
+//   /predicile-mele/<id>/schita    → la cartilla del atril
+//
+// Las tres son la misma pantalla con otra vista, y las tres exigen sesión: el
+// cuaderno es privado y `GET /api/sermons/:id` comprueba de quién es cada una.
+// Es lo que permite tener un enlace para releer la predicación en el móvil sin
+// publicarla, sin un segundo mecanismo de permisos.
+const RUTA_DEL_CUADERNO = /^\/predicile-mele\/([^/]+)(?:\/(document|schita))?\/?$/;
+
+/** El id de la predicación de una ruta del cuaderno, o `''`.
+ *
+ *  El `/document` del final NO forma parte del id: con un `([^/]+)\/?$` a secas
+ *  la ruta del documento no casaba, y el enlace abría la lista. */
+export const sermonIdFromPath = (path) => (String(path || '').match(RUTA_DEL_CUADERNO) || [])[1] || '';
+
+/** Con qué vista se abre esa ruta: 'prep' | 'final' | 'outline'. */
+export const sermonViewFromPath = (path) => {
+  const sufijo = (String(path || '').match(RUTA_DEL_CUADERNO) || [])[2];
+  if (sufijo === 'document') return 'final';
+  if (sufijo === 'schita') return 'outline';
+  return 'prep';
+};
+
+/** La ruta de una vista. Es la inversa de `sermonViewFromPath`, y están juntas
+ *  a propósito: si una cambia sin la otra, el enlace copiado de la barra de
+ *  direcciones abre otra pantalla distinta de la que se estaba mirando. */
+export const buildSermonPath = (id, vista = 'prep') => {
+  const sufijo = vista === 'final' ? '/document' : vista === 'outline' ? '/schita' : '';
+  return `/predicile-mele/${encodeURIComponent(id)}${sufijo}`;
+};

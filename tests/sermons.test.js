@@ -24,6 +24,7 @@ import assert from 'node:assert/strict';
 import {
   SERMON_STATUSES,
   SERMON_TYPES,
+  buildSermonPath,
   createSermon,
   deleteSermon,
   duplicateSermon,
@@ -31,6 +32,8 @@ import {
   loadSermons,
   pendingCount,
   resetAll,
+  sermonIdFromPath,
+  sermonViewFromPath,
   setCurrentUser,
   updateSermon,
 } from '../src/services/sermons.service.js';
@@ -199,4 +202,42 @@ test('las predicaciones de un usuario no se ven desde otro', async () => {
   setCurrentUser('u_uno');
   assert.equal(loadSermons().length, 1, 'el primero conserva la suya');
   resetAll();
+});
+
+// ── Las rutas del cuaderno ───────────────────────────────
+//
+// Desde el 14 dic 2026 cada vista de la preparación tiene su URL, para poder
+// mandarse el enlace de la predicación al móvil y releerla allí (exige sesión;
+// no publica nada). Esto se prueba porque al romperse no da ningún error: el
+// enlace sigue abriendo una pantalla, sólo que la equivocada.
+
+test('cada ruta del cuaderno abre su vista', () => {
+  assert.equal(sermonViewFromPath('/predicile-mele/abc'), 'prep');
+  assert.equal(sermonViewFromPath('/predicile-mele/abc/document'), 'final');
+  assert.equal(sermonViewFromPath('/predicile-mele/abc/schita'), 'outline');
+  // Con la barra final, que es como queda al copiar y pegar de algunos sitios.
+  assert.equal(sermonViewFromPath('/predicile-mele/abc/document/'), 'final');
+});
+
+test('el sufijo de la vista no se cuela en el id de la predicación', () => {
+  // El fallo que esto vigila: con un `([^/]+)\/?$` a secas, la ruta del
+  // documento no casa y el id sale vacío — el enlace abre la lista en vez de
+  // la predicación, sin un solo error por ninguna parte.
+  assert.equal(sermonIdFromPath('/predicile-mele/sermon_123'), 'sermon_123');
+  assert.equal(sermonIdFromPath('/predicile-mele/sermon_123/document'), 'sermon_123');
+  assert.equal(sermonIdFromPath('/predicile-mele/sermon_123/schita'), 'sermon_123');
+  // El púlpito es otra pantalla y lo detecta `Main.svelte` por su cuenta: aquí
+  // tiene que salir vacío, o `SermonPrep` se montaría encima del Modo Amvon.
+  assert.equal(sermonIdFromPath('/predicile-mele/sermon_123/amvon'), '');
+  assert.equal(sermonIdFromPath('/predicile-mele'), '');
+});
+
+test('la ruta de una vista y su lectura son la misma regla', () => {
+  // Si se separan, el enlace que se copia de la barra de direcciones abre otra
+  // pantalla distinta de la que se estaba mirando.
+  for (const vista of ['prep', 'final', 'outline']) {
+    const ruta = buildSermonPath('sermon_42', vista);
+    assert.equal(sermonViewFromPath(ruta), vista, `${vista} no vuelve de ${ruta}`);
+    assert.equal(sermonIdFromPath(ruta), 'sermon_42');
+  }
 });

@@ -13,6 +13,7 @@
   import { onMount } from 'svelte';
   import BookDrawer from './BookDrawer.svelte';
   import Modal from '../../components/Modal.svelte';
+  import Icon from '../../components/Icon.svelte';
   import { _ } from '../../services/i18n.service';
   import { navegarA } from '../../services/navigation.service';
   import { SERMON_TYPES } from '../../services/sermons.service';
@@ -289,6 +290,20 @@
               <button type="button" class="predica__accion predica__accion--principal" on:click={() => abrir(s)}>
                 {$_(`app.sermons.action_${accionDe(s.status)}`)}
               </button>
+              <!-- Leer la predicación en otra pestaña. Es un `<a>` de verdad y
+                   no un botón con `window.open`: así el navegador ofrece sus
+                   propias opciones —abrir, copiar el enlace, mandárselo al
+                   móvil— que es justo para lo que se pidió. La ruta exige
+                   sesión; no publica nada (ver `sermonViewFromPath`). -->
+              <a
+                class="predica__accion predica__accion--enlace"
+                href="/predicile-mele/{encodeURIComponent(s.id)}/document"
+                target="_blank"
+                rel="noopener"
+              >
+                <Icon name="external" size="0.8rem" />
+                {$_('app.sermons.open_document')}
+              </a>
               {#if s.status === 'preached'}
                 <button type="button" class="predica__accion" on:click={() => duplicar(s)}>
                   {$_('app.sermons.duplicate')}
@@ -674,6 +689,15 @@
       border-color: var(--color-success);
       color: var(--color-success);
       font-weight: 700;
+    }
+
+    /* Es un `<a>`, no un `<button>`: hay que devolverle la caja y quitarle el
+       subrayado para que no desentone con los de al lado. */
+    &--enlace {
+      display: inline-flex;
+      gap: 0.3rem;
+      align-items: center;
+      text-decoration: none;
     }
 
     &--principal {

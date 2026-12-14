@@ -2,6 +2,7 @@
   import Icon from '../../components/Icon.svelte';
   import { filter, immersiveMode, toggleImmersiveMode } from '../../store/stores';
   import { getFilterResult } from '../../services/filter.service';
+  import { sermonIdFromPath, sermonViewFromPath } from '../../services/sermons.service';
   import { _ } from '../../services/i18n.service';
   import { onMount } from 'svelte';
   import Sidebar from './Sidebar.svelte';
@@ -157,13 +158,21 @@
   // las publicadas» que «las mías», y así la ruta pública queda corta, que es la
   // que se comparte y se indexa.
   const isSermonsPath = (path) => path === '/predicile-mele' || path.startsWith('/predicile-mele/');
-  // /predicile-mele      → la lista
-  // /predicile-mele/<id> → la preparación de esa predicación
-  const sermonIdFromPath = (path) => (path.match(/^\/predicile-mele\/([^/]+)\/?$/) || [])[1] || '';
+  // /predicile-mele                → la lista
+  // /predicile-mele/<id>           → la preparación de esa predicación
+  // /predicile-mele/<id>/document  → la predicación en limpio, para leerla
+  // /predicile-mele/<id>/schita    → la cartilla del atril
+  //
+  // Las tres últimas son la MISMA pantalla (`SermonPrep`) con otra vista, y las
+  // reglas viven en `sermons.service.js` para poder probarlas. Tienen ruta
+  // propia desde el 14 dic 2026 porque el propietario pidió «poder ver el
+  // sermón mediante link, con la condición de estar logueado»: escribe en el
+  // ordenador y lo relee en el móvil.
   // /predicile-mele/<id>/amvon → el púlpito
   const pulpitIdFromPath = (path) => (path.match(/^\/predicile-mele\/([^/]+)\/amvon\/?$/) || [])[1] || '';
   let isSermonsMode = typeof window !== 'undefined' ? isSermonsPath(window.location.pathname) : false;
   let sermonId = typeof window !== 'undefined' ? sermonIdFromPath(window.location.pathname) : '';
+  let sermonView = typeof window !== 'undefined' ? sermonViewFromPath(window.location.pathname) : 'prep';
   let pulpitId = typeof window !== 'undefined' ? pulpitIdFromPath(window.location.pathname) : '';
 
   let isIndexMode = false;
@@ -236,6 +245,7 @@
     isProjectionLandingMode = isProjectionLandingPath(window.location.pathname);
     isSermonsMode = isSermonsPath(window.location.pathname);
     sermonId = sermonIdFromPath(window.location.pathname);
+    sermonView = sermonViewFromPath(window.location.pathname);
     pulpitId = pulpitIdFromPath(window.location.pathname);
   };
 
@@ -319,7 +329,7 @@
                rehace ahí antes de empezar. Predicando no se usan. -->
           <SermonPulpit sermonId={pulpitId} {bible} {map} />
         {:else if sermonId}
-          <SermonPrep {bible} {map} {sermonId} />
+          <SermonPrep {bible} {map} {sermonId} vistaInicial={sermonView} />
         {:else}
           <Sermons {bible} {map} />
         {/if}
