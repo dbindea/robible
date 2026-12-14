@@ -555,19 +555,31 @@
   // Los tres tamaños van de dos en dos píxeles, que es lo que se pidió: el de
   // en medio es el de referencia y los otros dos son ese menos y más dos.
   // Esto se lee de pie y a medio metro, no en la mano.
-  .amvon--normal { --amvon-titular: 1.625rem; --amvon-subtitulo: 1.375rem; --amvon-cuerpo: 1.25rem; }
-  .amvon--large { --amvon-titular: 1.75rem; --amvon-subtitulo: 1.5rem; --amvon-cuerpo: 1.375rem; }
-  .amvon--xlarge { --amvon-titular: 1.875rem; --amvon-subtitulo: 1.625rem; --amvon-cuerpo: 1.5rem; }
+  //
+  // **La escala entera bajó dos pasos el 14 dic 2026**: «me salen demasiado
+  // grandes», y lo que antes era el tamaño PEQUEÑO es ahora el grande. Lo de
+  // antes se pensó para un folio a 70 cm y la pantalla no es eso: el teléfono
+  // está en la mano, a media distancia, y a 24 px de cuerpo cabían tres ideas
+  // por pantalla — con el resto de la predicación fuera, que es justo lo que el
+  // Modo Amvon existe para evitar. Quien venía de la escala vieja se queda en el
+  // techo nuevo (ver `getFontSize`), así que no le cambia nada sin pedirlo.
+  .amvon--normal { --amvon-titular: 1.375rem; --amvon-subtitulo: 1.125rem; --amvon-cuerpo: 1rem; }
+  .amvon--large { --amvon-titular: 1.5rem; --amvon-subtitulo: 1.25rem; --amvon-cuerpo: 1.125rem; }
+  .amvon--xlarge { --amvon-titular: 1.625rem; --amvon-subtitulo: 1.375rem; --amvon-cuerpo: 1.25rem; }
 
   /* El versículo citado es el único que NO crece con la escala, y el mismo
      valor en las tres no es un descuido. Una cita trae una frase entera; en
      el cuerpo grande se comía la pantalla y empujaba fuera las ideas del
      punto, que es lo que de verdad se mira desde el atril. La cita está ahí
      para reconocerla de un vistazo, no para leerla en voz alta: para eso se
-     toca y se abre a pantalla completa, y ESE panel sí crece. */
+     toca y se abre a pantalla completa, y ESE panel sí crece.
+
+     Baja con la escala —de 1,375 a 1,125 rem— por la misma razón que todo lo
+     demás, y sigue valiendo lo que el cuerpo del tamaño de en medio: por encima
+     de él, una cita se leería más grande que la idea que viene a apoyar. */
   .amvon--normal,
   .amvon--large,
-  .amvon--xlarge { --amvon-cita: 1.375rem; }
+  .amvon--xlarge { --amvon-cita: 1.125rem; }
 
   .amvon__barra {
     position: sticky;

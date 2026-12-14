@@ -121,6 +121,35 @@
   };
 
   /**
+   * Atajos de teclado dentro de un campo de la predicación.
+   *
+   * Ctrl/Cmd+N pone y quita la negrita: lo pidió el propietario, que marca
+   * mucho y con el ratón hay que soltar el teclado en cada palabra. La «N» es
+   * de *negrită*, igual que la del botón.
+   *
+   * Va acompañado de Ctrl/Cmd+B por un motivo práctico que conviene no
+   * olvidar: **Ctrl+N es un atajo del propio navegador** —abre una ventana
+   * nueva— y una página web no puede quedárselo en una pestaña corriente, haga
+   * el `preventDefault` que haga. Sólo llega a la aplicación cuando RoBible
+   * corre como PWA instalada. Ctrl+B es el atajo universal de negrita, está
+   * libre en Chrome y es el que funciona en todas partes, así que los dos hacen
+   * lo mismo y el predicador usa el que le llegue.
+   *
+   * Sin nada seleccionado no hace nada: `alternarMarca` devuelve el texto tal
+   * cual, y marcar «la palabra donde está el cursor» adivinaría dónde empieza y
+   * acaba lo que se quería destacar.
+   */
+  const teclaDeFormato = (clave, ev) => {
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+    const tecla = (ev.key || '').toLowerCase();
+    if (tecla !== 'n' && tecla !== 'b') return;
+    ev.preventDefault();
+    // Si llega esta tecla, el cursor de ese campo lo ha puesto una persona.
+    conCursor.add(clave);
+    marcarSeleccion(clave);
+  };
+
+  /**
    * Convierte en subtítulo la línea donde está el cursor, o se lo quita si ya
    * lo era. El mismo botón pone y quita.
    *
@@ -1513,7 +1542,7 @@
                   class="campo__marcar"
                   disabled={!seleccion['intro']}
                   on:click={() => marcarSeleccion('intro')}
-                  title={$_('app.sermons.mark_help')}
+                  title="{$_('app.sermons.mark_help')} (Ctrl+N)"
                 >
                   <Icon name="highlight" size="0.85rem" />
                   {$_('app.sermons.mark_keyword')}
@@ -1546,6 +1575,7 @@
               on:select={() => refrescarSeleccion('intro')}
               on:keyup={() => refrescarSeleccion('intro')}
               on:mouseup={() => refrescarSeleccion('intro')}
+              on:keydown={(e) => teclaDeFormato('intro', e)}
             ></textarea>
           </div>
 
@@ -1654,7 +1684,7 @@
                             class="campo__marcar"
                             disabled={!seleccion[`${sub.id}:text`]}
                             on:click={() => marcarSeleccion(`${sub.id}:text`)}
-                            title={$_('app.sermons.mark_help')}
+                            title="{$_('app.sermons.mark_help')} (Ctrl+N)"
                           >
                             <Icon name="highlight" size="0.85rem" />
                             {$_('app.sermons.mark_keyword')}
@@ -1679,6 +1709,7 @@
                         on:select={() => refrescarSeleccion(`${sub.id}:text`)}
                         on:keyup={() => refrescarSeleccion(`${sub.id}:text`)}
                         on:mouseup={() => refrescarSeleccion(`${sub.id}:text`)}
+                        on:keydown={(e) => teclaDeFormato(`${sub.id}:text`, e)}
                       ></textarea>
                     </div>
 
@@ -1742,7 +1773,7 @@
                           class="campo__marcar"
                           disabled={!seleccion[`${punto.id}:${campo}`]}
                           on:click={() => marcarSeleccion(`${punto.id}:${campo}`)}
-                          title={$_('app.sermons.mark_help')}
+                          title="{$_('app.sermons.mark_help')} (Ctrl+N)"
                         >
                           <Icon name="highlight" size="0.85rem" />
                           {$_('app.sermons.mark_keyword')}
@@ -1771,6 +1802,7 @@
                       on:select={() => refrescarSeleccion(`${punto.id}:${campo}`)}
                       on:keyup={() => refrescarSeleccion(`${punto.id}:${campo}`)}
                       on:mouseup={() => refrescarSeleccion(`${punto.id}:${campo}`)}
+                      on:keydown={(e) => teclaDeFormato(`${punto.id}:${campo}`, e)}
                     ></textarea>
                   </div>
                 {/each}
@@ -1839,7 +1871,7 @@
                   class="campo__marcar"
                   disabled={!seleccion['conclusion']}
                   on:click={() => marcarSeleccion('conclusion')}
-                  title={$_('app.sermons.mark_help')}
+                  title="{$_('app.sermons.mark_help')} (Ctrl+N)"
                 >
                   <Icon name="highlight" size="0.85rem" />
                   {$_('app.sermons.mark_keyword')}
@@ -1865,6 +1897,7 @@
               on:select={() => refrescarSeleccion('conclusion')}
               on:keyup={() => refrescarSeleccion('conclusion')}
               on:mouseup={() => refrescarSeleccion('conclusion')}
+              on:keydown={(e) => teclaDeFormato('conclusion', e)}
             ></textarea>
           </div>
 

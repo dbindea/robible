@@ -47,16 +47,40 @@ const escribir = (clave, valor) => {
 // Tres tamaños y no un deslizador: en el púlpito no se afina, se elige.
 export const FONT_SIZES = ['normal', 'large', 'xlarge'];
 
+// La escala bajó dos pasos el 14 dic 2026 (ver el bloque de `.amvon--*` en
+// `SermonPulpit.svelte`): lo que era el tamaño pequeño pasó a ser el grande.
+// Quien ya tenía uno elegido se encontraría con una letra bastante más pequeña
+// sin haber tocado nada, y es el peor momento para una sorpresa — el Modo Amvon
+// se abre con la congregación delante. Así que todo lo guardado antes del
+// cambio salta al techo nuevo, que es exactamente el tamaño más pequeño de la
+// escala vieja: quien usaba ése ve lo mismo que ayer, y los otros dos ven lo que
+// pidieron. Desde ahí ya puede bajar.
+const FONT_SCALE_KEY = 'robible:pulpit:fontScale';
+const FONT_SCALE = '2';
+
 export const getFontSize = () => {
   if (typeof window === 'undefined') return 'large';
   const guardado = localStorage.getItem(FONT_KEY);
+  if (guardado && localStorage.getItem(FONT_SCALE_KEY) !== FONT_SCALE) {
+    try {
+      localStorage.setItem(FONT_KEY, 'xlarge');
+      localStorage.setItem(FONT_SCALE_KEY, FONT_SCALE);
+    } catch { /* cuota: se queda con lo que había, que sigue siendo válido */ }
+    return 'xlarge';
+  }
   // Por defecto 'large': el tamaño de lectura normal no se ve desde el atril.
   return FONT_SIZES.includes(guardado) ? guardado : 'large';
 };
 
 export const setFontSize = (valor) => {
   if (typeof window === 'undefined' || !FONT_SIZES.includes(valor)) return;
-  try { localStorage.setItem(FONT_KEY, valor); } catch { /* cuota */ }
+  try {
+    localStorage.setItem(FONT_KEY, valor);
+    // Elegido a mano ya es de la escala nueva. Sin esto, quien abriera el Modo
+    // Amvon por primera vez y eligiera el pequeño se lo encontraría subido al
+    // grande la vez siguiente, porque la migración no habría llegado a correr.
+    localStorage.setItem(FONT_SCALE_KEY, FONT_SCALE);
+  } catch { /* cuota */ }
 };
 
 // ── Duración prevista ───────────────────────────────────

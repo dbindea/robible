@@ -1064,3 +1064,73 @@ test('el cuerpo de la cartilla nunca baja del suelo legible', () => {
     assert.ok(cuerpo <= 15, `${puntos}×${claves} salió a ${cuerpo} pt: la cartilla no crece nunca`);
   }
 });
+
+// ── Las señales de la cartilla ────────────────────────────
+
+/**
+ * Los nodos de texto de la CARTILLA, con sus propiedades.
+ *
+ * Aparte de `trozosDe` y no una extensión suya: aquel está ciego a `columns` a
+ * propósito —es la red que avisa de que no se puede meter uno en el folio, ver
+ * la trampa 71— y la cartilla es toda columnas. Aquí hacen falta además las
+ * propiedades del nodo (el margen de un rótulo, el cuerpo de unos puntos
+ * suspensivos), así que no vale con buscar el texto en el JSON como hacen los
+ * demás tests de esta sección.
+ */
+const nodosDeCartilla = (definicion) => {
+  const salida = [];
+  const recorrer = (n) => {
+    if (Array.isArray(n)) return n.forEach(recorrer);
+    // Una cadena suelta dentro de un `text` también se imprime: es el guion de
+    // cada línea de la cartilla (`text: ['- ', …runs]`).
+    if (typeof n === 'string') return salida.push({ text: n });
+    if (!n || typeof n !== 'object') return;
+    if (n.columns) recorrer(n.columns);
+    if (n.stack) recorrer(n.stack);
+    if (n.table) recorrer(n.table.body);
+    if (typeof n.text === 'string') salida.push(n);
+    else if (Array.isArray(n.text)) recorrer(n.text);
+  };
+  recorrer(definicion.content);
+  return salida;
+};
+
+test('un rótulo del predicador sale APARTADO, en mayúsculas y sin guion', () => {
+  // «Los subtítulos hay que escribirlos con tabulador para distinguirlos más
+  // fácil en papel», 14 dic 2026. Las demás líneas arrancan con su guion, así
+  // que un rótulo sangrado se encuentra sin leer, que es para lo que está.
+  const esquema = { ...esquemaDe(1), points: [{ id: 'p0', title: 'PUNCT 1', keywords: ['## ZIDIREA CASEI', 'o idee cualquiera'], refs: [] }] };
+  const trozos = nodosDeCartilla(definirSchita(SERMON, esquema, {}));
+
+  const rotulo = trozos.find((t) => t.text === 'ZIDIREA CASEI');
+  assert.ok(rotulo, `el rótulo no llegó al papel: ${JSON.stringify(trozos.map((t) => t.text))}`);
+  assert.ok(rotulo.margin?.[0] > 0, 'el rótulo va sangrado dentro de la columna');
+  assert.ok(rotulo.bold, 'y en negrita, que el color no sobrevive a una fotocopia');
+
+  // La línea normal sí lleva guion, y arranca pegada al borde de la columna.
+  const guion = trozos.find((t) => t.text === '- ');
+  assert.ok(guion, 'una línea corriente sigue llevando su guion');
+});
+
+test('los puntos suspensivos de un corte se imprimen pequeños', () => {
+  // Son una señal de que falta texto, no texto que se predique: a cuerpo entero,
+  // tres de ellos en una línea se comen el sitio de una palabra de verdad. Lo
+  // pidió el propietario con la regla de las marcas separadas.
+  const esquema = {
+    ...esquemaDe(1),
+    points: [{ id: 'p0', title: 'PUNCT 1', keywords: ['Dar pentru aceasta …*durata vietii* …*experimentam*'], refs: [] }],
+  };
+  const trozos = nodosDeCartilla(definirSchita(SERMON, esquema, {}));
+
+  const puntos = trozos.filter((t) => t.text.trim() === '…');
+  assert.equal(puntos.length, 2, `deberían ser dos cortes: ${JSON.stringify(trozos.map((t) => t.text))}`);
+  for (const p of puntos) {
+    assert.ok(p.fontSize <= 7, `los puntos salieron a ${p.fontSize} pt`);
+    assert.ok(!p.bold, 'y no en negrita: la negrita es de lo marcado, no del corte');
+  }
+
+  // Lo marcado sigue llegando en negrita y a tamaño normal.
+  const marcado = trozos.find((t) => t.text === 'durata vietii');
+  assert.ok(marcado?.bold, 'la marca se imprime en negrita');
+  assert.ok(!marcado.fontSize || marcado.fontSize > 7, 'y a su tamaño');
+});

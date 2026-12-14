@@ -484,42 +484,82 @@ export const etiquetaDeReferencia = (linea) => {
 
 // ── Recorte para la schiță ──────────────────────────────
 //
-// La regla cambió el 2 nov 2026, a petición del propietario, después de llevar
-// al púlpito la primera predicación preparada con la aplicación.
+// La regla cambió el 14 dic 2026, a petición del propietario, después de
+// imprimir la cartilla de una predicación de verdad y llevarla al atril. Las
+// dos anteriores están en el historial de git; ésta parte de algo que él midió
+// sobre el papel: **en un renglón de la cartilla caben unos 50 caracteres sin
+// contar los espacios**, y una cartilla con todos los renglones llenos no sirve
+// de nada — «así tendría la hoja llena de texto y no me ayudaría».
 //
-// Antes: dos frases del explicar, una del ilustrar y una del aplicar, cinco
-// palabras cada una. Cinco palabras no bastaban para reconocer la frase desde
-// el atril —«Una primera frase larga que…» no dice nada— y el tope de frases
-// dejaba fuera la mitad del desarrollo sin avisar.
+// De ahí las cuatro reglas de ahora:
 //
-// Ahora entra CADA frase de cada campo, y cada una se recorta así:
-//   - sin nada marcado → ocho palabras; si la frase acaba en diez o menos, va
-//     entera, que es lo que significa «entre ocho y diez».
-//   - con algo marcado → hasta cinco palabras de arranque, «…» y lo marcado.
-// El arranque sitúa la frase; la marca conserva el matiz que el predicador
-// quiso destacar. Las dos cosas, nunca una u otra.
-const PALABRAS_CORTE = 8;
-const PALABRAS_ENTERA = 10;
-const PALABRAS_ARRANQUE = 5;
+//   1. Un renglón lleno es el 100 %, y se lo lleva la frase MÁS LARGA del
+//      grupo. Las demás se recortan a la parte proporcional de su longitud, así
+//      que lo que se ve de cada línea dice de un vistazo cuánto texto hay
+//      debajo. El grupo es lo que va bajo un mismo titular en el papel: los
+//      tres campos de un punto más sus subpuntos, o el campo suelto.
+//   2. Ninguna frase sale entera, ni la más corta (`PORCION_MAXIMA`). Una frase
+//      de seis palabras escrita tal cual es texto para leer, no una guía.
+//   3. Una frase SIN nada marcado es secundaria. Si en el grupo hay énfasis
+//      —alguna marca, alguna cita—, la frase corta sin marcar no entra: el
+//      predicador ya ha dicho dónde está lo importante, y «Poporul evreu era un
+//      popor pregătit din timp de Dumnezeu» no hace falta en el atril.
+//   4. Con marcas, el arranque son tres PALABRAS PRINCIPALES y cada marca va
+//      precedida de sus puntos suspensivos.
+//
+// El grupo importa y es lo único que esta regla necesita que no tenía la
+// anterior: sin mirar a las vecinas no hay forma de saber si una frase es larga
+// o corta, y el «por ciento» de la regla 1 no significa nada.
 
-// Una cita no se recorta por palabras, sino por lo que cabe en UN RENGLÓN de la
-// cartilla impresa, referencia incluida. El motivo es que una cita se mide con
-// otra vara: va dos puntos por debajo de las ideas (`T.schitaCita`), así que en
-// el mismo ancho le caben más palabras, y la referencia que la encabeza puede
-// ocupar seis caracteres («Ioan 1») o diecisiete («1 Corinteni 15:3-5»). Con un
-// número fijo de palabras, la cita corta desaprovechaba media línea y la larga
-// se derramaba a la siguiente — que es justo lo que no puede pasar en un
-// documento que se reparte en caras medidas.
+// Lo que cabe en un renglón de la cartilla, CON los espacios: 392 pt de columna
+// a 15 pt de cuerpo y 0,41 em por carácter (ver `EM_CARACTER` en
+// `sermon-pdf.service.js`). Son los ~50 caracteres sin espacios que contó el
+// propietario sobre el papel, que es la misma medida escrita de otra forma.
+const CARACTERES_LINEA = 64;
+
+// Una cita se mide con otra vara, y por eso tiene su propio tope: va dos puntos
+// por debajo de las ideas (`T.schitaCita`), así que en el mismo ancho le caben
+// más caracteres. Y la referencia que la encabeza puede ocupar seis («Ioan 1»)
+// o veinticuatro («Faptele Apostolilor 2:38»): con un número fijo de palabras,
+// la de referencia corta desaprovechaba media línea y la larga se derramaba a
+// la siguiente — justo lo que no puede pasar en un documento que se reparte en
+// caras medidas.
 //
-// 68 sale de la columna: 392 pt de ancho a 13 pt de cuerpo, y en Tinos un
-// carácter mide 0,41 em (ver `EM_CARACTER` en `sermon-pdf.service.js`). Es un
-// tope PRUDENTE: cuando el ajuste automático encoge la letra para que la
+// Es un tope PRUDENTE: cuando el ajuste automático encoge la letra para que la
 // cartilla quepa en una hoja, la columna no cambia de ancho, así que caben más
 // caracteres, nunca menos.
 const CARACTERES_CITA = 68;
-// Por corto que sea el hueco que deje la referencia, una cita con dos palabras
-// no dice nada. Antes que eso, que se pase del renglón.
-const PALABRAS_CITA_MINIMAS = 4;
+
+// Ninguna frase entera: por corta que sea, se queda en esta parte de sí misma.
+const PORCION_MAXIMA = 0.6;
+
+// Pero nunca por debajo de cuatro palabras, y nunca recortando una frase que ya
+// es un apunte: «Prima frază» acortada no queda más breve, queda ilegible.
+const PALABRAS_MINIMAS = 4;
+
+// Una frase sin marcar entra sólo si llega a esta parte de la más larga del
+// grupo. Por debajo es frase de apoyo y en la cartilla estorba.
+const PARTE_SECUNDARIA = 0.5;
+
+// Palabras de arranque antes de la primera marca, ya sin las menudas.
+const PALABRAS_ARRANQUE = 3;
+
+// Una palabra de dos letras o menos no sitúa la frase («el», «la», «de», «să»,
+// «ne»): para el arranque cuenta como un espacio. Con cifras sí cuenta — un
+// «40» o un «3» es un dato, y el predicador lo quiere ver.
+const LETRAS_MENUDA = 2;
+
+// Las menudas que NO se tiran, porque no son relleno: invierten o condicionan
+// la frase entera. Se vio generando la cartilla de una predicación de prueba —
+// «Ioan *nu* începe cu Betleemul *ci* cu veșnicia» quedaba en «Ioan începe
+// Betleemul», que dice exactamente lo contrario, y el predicador lo habría
+// leído así desde el atril sin manera de sospecharlo.
+//
+// Es una lista y no una regla porque una regla no puede saber esto: «nu» y «ne»
+// se escriben igual de cortas. Están las de los cuatro idiomas de la aplicación;
+// una que falte sólo cuesta un hueco en el renglón, mientras que tirar una
+// negación cuesta el sentido de la frase.
+const MENUDAS_INTOCABLES = new Set(['nu', 'ci', 'no', 'ni', 'si', 'sí', 'if', 'nor', 'not']);
 
 // Lo que cuenta como palabra: un signo de puntuación suelto no es una palabra
 // que se haya dejado fuera, y contarlo ponía unos puntos suspensivos de más al
@@ -529,6 +569,18 @@ const palabrasDe = (texto) =>
   String(texto || '')
     .split(/\s+/)
     .filter((p) => ES_PALABRA.test(p));
+
+/** Las palabras que de verdad sitúan la frase: las de tres letras para arriba y
+ *  las que traen cifras. Lo pidió el propietario para el arranque — «poner
+ *  palabras principales de al menos 3 letras y los numeros» —, porque tres
+ *  palabras de las que dos son «de» y «la» no dicen cuál es la frase. */
+const principales = (palabras) =>
+  palabras.filter(
+    (p) =>
+      /\p{N}/u.test(p) ||
+      [...p].filter((c) => /\p{L}/u.test(c)).length > LETRAS_MENUDA ||
+      MENUDAS_INTOCABLES.has(p.toLowerCase().replace(/[^\p{L}]/gu, '')),
+  );
 
 // Una coma o un punto y coma justo antes de los puntos suspensivos se lee como
 // un borrón («lumea,…»): el recorte se queda sin ellos.
@@ -551,41 +603,92 @@ const recorteACaracteres = (palabras, tope) => {
     largo += (n ? 1 : 0) + palabras[n].length;
     n += 1;
   }
-  return `${recortar(palabras, Math.max(PALABRAS_CITA_MINIMAS, n))}…`;
+  const cuantas = Math.max(PALABRAS_MINIMAS, n);
+  // El suelo de palabras puede llegar a cubrir la frase entera: entonces no se
+  // ha quedado nada fuera y los puntos suspensivos serían mentira.
+  if (cuantas >= palabras.length) return todo;
+  return `${recortar(palabras, cuantas)}…`;
 };
+
+/**
+ * Cuántos caracteres le tocan a una frase de `largo` dentro de un grupo cuya
+ * frase más larga mide `mayor`.
+ *
+ * Tres números y en este orden: la parte proporcional del renglón, un suelo de
+ * cuatro palabras (lo pone `recorteACaracteres`) y el techo de la regla 2, que
+ * manda sobre los otros dos — una frase no puede salir entera ni aunque sea la
+ * más corta del grupo.
+ */
+const presupuestoDe = (largo, mayor) =>
+  Math.min((CARACTERES_LINEA * largo) / Math.max(mayor, 1), largo * PORCION_MAXIMA);
 
 /**
  * Resume una frase para el púlpito, con la regla de arriba.
  *
- * `caracteres` cambia la vara de medir de palabras a renglón impreso: lo usa
- * `lineaDeCita` y sólo él (ver `CARACTERES_CITA`).
+ * `tope` es el presupuesto en caracteres: lo calcula `presupuestoDe` para una
+ * frase del desarrollo y `lineaDeCita` para un versículo. Se mide en caracteres
+ * y no en palabras porque lo que hay que llenar es un RENGLÓN, y una frase de
+ * ocho palabras cortas y otra de ocho largas no ocupan lo mismo.
  */
-const resumenDeFrase = (frase, caracteres = 0) => {
+const resumenDeFrase = (frase, tope) => {
   const limpio = String(frase || '').trim();
   if (!limpio) return '';
 
-  const marcas = marcadas(limpio);
-  if (!marcas.length) {
+  // Un solo recorrido de las marcas, con su posición: hace falta saber qué hay
+  // ENTRE cada dos para decidir los puntos suspensivos, y emparejar dos
+  // recorridos distintos (uno para el texto, otro para los huecos) se desalinea
+  // en cuanto aparece una marca vacía.
+  const hallazgos = [...limpio.matchAll(MARCA)].filter((m) => m[1].trim());
+  if (!hallazgos.length) {
     const palabras = palabrasDe(quitarMarcas(limpio));
     if (!palabras.length) return '';
-    if (caracteres) return recorteACaracteres(palabras, caracteres);
-    if (palabras.length <= PALABRAS_ENTERA) return palabras.join(' ');
-    return `${recortar(palabras, PALABRAS_CORTE)}…`;
+    return recorteACaracteres(palabras, tope);
   }
+
+  const principalesDe = (trozo) => principales(palabrasDe(quitarMarcas(trozo || '')));
 
   // El arranque es lo que hay ANTES de la primera marca: contar desde el
   // principio de la frase repetiría en el arranque las palabras que ya vienen
   // detrás en negrita.
-  const arranque = palabrasDe(quitarMarcas(limpio.slice(0, limpio.indexOf('*'))));
+  const arranque = principalesDe(limpio.slice(0, hallazgos[0].index));
   const abre = recortar(arranque, PALABRAS_ARRANQUE);
-  const marcado = marcas.map((m) => `*${m}*`).join(' ');
-  if (!abre) return marcado;
 
-  // Los puntos suspensivos sólo si de verdad se ha quedado texto fuera: una
-  // frase corta y marcada entera se lee tal cual.
-  const alMargen = palabrasDe(quitarMarcas(limpio.replace(MARCA, ' ')));
-  const dentro = Math.min(arranque.length, PALABRAS_ARRANQUE);
-  return `${abre}${alMargen.length > dentro ? '…' : ''} ${marcado}`;
+  // Los puntos suspensivos van DELANTE de cada marca, no entre todas juntas.
+  // Con las marcas pegadas una detrás de otra —«*durata vietii* *experimentam*
+  // *Nasterea din Nou*»— parecían una frase escrita por el predicador y no tres
+  // trozos sueltos de una: «en resumen me los pones todos juntos y esto me
+  // confunde».
+  //
+  // Van sólo donde de verdad se ha dejado algo fuera, y lo que cuenta como
+  // «algo» son las palabras PRINCIPALES: «David escribe como un *pastor*» no
+  // lleva puntos, porque lo único que no se ve es ese «un». Unos puntos
+  // suspensivos que no tapan nada son peor que no ponerlos — el predicador
+  // levanta la vista buscando el texto que anuncian.
+  const trozos = hallazgos.map((m, i) => {
+    const previa = hallazgos[i - 1];
+    const omitido =
+      i === 0
+        ? arranque.length > PALABRAS_ARRANQUE
+        : principalesDe(limpio.slice(previa.index + previa[0].length, m.index)).length > 0;
+    return `${omitido ? '…' : ''}*${m[1].trim()}*`;
+  });
+
+  // Si la marca ABRE la frase no hay arranque que la sitúe, y entonces la línea
+  // se quedaba en una palabra suelta: «*Astăzi* este ziua mântuirii, nu mâine»
+  // llegaba al atril como «Astăzi» y nada más. Destacar la primera palabra es de
+  // lo más normal, así que el caso es frecuente. En ése —y sólo en ése— la línea
+  // continúa con lo que viene DETRÁS de la última marca, con el mismo tope de
+  // tres palabras principales. Habiendo arranque no se añade cola: la frase ya
+  // está situada, y alargarla por el otro lado le quita el renglón a la
+  // siguiente.
+  if (!abre) {
+    const ultima = hallazgos[hallazgos.length - 1];
+    const cola = principalesDe(limpio.slice(ultima.index + ultima[0].length));
+    const sigue = recortar(cola, PALABRAS_ARRANQUE);
+    if (sigue) trozos.push(`${sigue}${cola.length > PALABRAS_ARRANQUE ? '…' : ''}`);
+  }
+
+  return [abre, ...trozos].filter(Boolean).join(' ');
 };
 
 /**
@@ -686,12 +789,25 @@ const REFERENCIA = /^(?:[1-5]\s+)?\p{L}[\p{L}.'’-]*(?:\s+\p{L}[\p{L}.'’-]*){
 // sitio: «Textul de hoy es… *Ioan 1:1-14*» es un énfasis, no una cita.
 const MARCA_INICIAL = /^\*([^*\n]+)\*\s*([\s\S]+)$/;
 
-/** Una frase de schiță: cita si está escrita como tal, resumen si no. */
+/**
+ * El descriptor de una frase, sin recortar todavía.
+ *
+ * Es una cita si está escrita como tal —una referencia marcada abriendo la
+ * frase— y si no, una frase con su longitud y si lleva algo marcado: las dos
+ * cosas que hacen falta para decidirla **contra sus vecinas** (reglas 1 y 3).
+ */
 const lineaDeFrase = (frase) => {
   const limpio = String(frase || '').trim();
   const m = MARCA_INICIAL.exec(limpio);
-  if (m && REFERENCIA.test(m[1].trim()) && /\p{L}/u.test(m[2])) return lineaDeCita(m[1], m[2]);
-  return resumenDeFrase(limpio);
+  if (m && REFERENCIA.test(m[1].trim()) && /\p{L}/u.test(m[2])) {
+    return { tipo: 'cita', label: m[1], texto: m[2] };
+  }
+  return {
+    tipo: 'frase',
+    frase: limpio,
+    largo: quitarMarcas(limpio).trim().length,
+    marcada: marcadas(limpio).length > 0,
+  };
 };
 
 /**
@@ -711,31 +827,23 @@ export const citasDe = (texto) => {
 };
 
 /**
- * Las líneas de schiță de un campo: subtítulos, frases y citas, en el orden en
- * que están escritos.
+ * Trocea un campo en líneas de schiță **sin recortarlas**: subtítulos, frases y
+ * citas, en el orden en que están escritos.
  *
- * Conserva los asteriscos de lo marcado en vez de quitarlos: `TextoFormateado`
- * (en el púlpito, en el documento y en la página pública) y `runsDeTexto` (el
- * PDF) ya saben pintar esa negrita, así que el símbolo nunca llega a verse como
- * carácter. Un subtítulo se convierte en una marca entera en mayúsculas: es la
- * división que el predicador puso en su texto, y en la cartilla del atril vale
- * más que cualquier frase que se pudiera resumir de debajo.
+ * El recorte va aparte (`clavesDeLineas`) porque desde el 14 dic 2026 cada
+ * frase se mide contra las de su grupo, y el grupo puede ser más de un campo —
+ * un punto es la explicación, la ilustración, la aplicación y sus subpuntos
+ * bajo un mismo titular. Troceando y recortando de una vez, cada campo se
+ * medía contra sí mismo y las frases cortas de un campo corto salían tan largas
+ * como las importantes del campo de al lado.
  */
-const fraseClaves = (texto) => {
+const lineasDeCampo = (texto) => {
   if (!texto || typeof texto !== 'string') return [];
   const salida = [];
 
   for (const bloque of bloquesDe(texto)) {
-    if (bloque.tipo === 'subtitulo') {
-      // Conserva el marcador `##` en vez de convertirlo en una marca entera.
-      // Así quien lo pinta sabe que es un RÓTULO y no una frase marcada: en el
-      // papel va sin el guion de las demás líneas, que es lo que lo distingue
-      // de un elemento más de la lista.
-      salida.push(`## ${bloque.texto.toUpperCase()}`);
-      continue;
-    }
-    if (bloque.tipo === 'cita') {
-      salida.push(lineaDeCita(bloque.label, bloque.texto));
+    if (bloque.tipo === 'subtitulo' || bloque.tipo === 'cita') {
+      salida.push(bloque);
       continue;
     }
     // El párrafo se recorre a trozos: lo que hay antes de cada cita, la cita, y
@@ -746,14 +854,11 @@ const fraseClaves = (texto) => {
     // después de ella, y desde el atril eso se lee en el orden equivocado.
     let desde = 0;
     const añadirFrases = (trozo) => {
-      for (const frase of frasesDe(trozo)) {
-        const linea = lineaDeFrase(frase);
-        if (linea) salida.push(linea);
-      }
+      for (const frase of frasesDe(trozo)) salida.push(lineaDeFrase(frase));
     };
     for (const m of bloque.texto.matchAll(CITA)) {
       añadirFrases(bloque.texto.slice(desde, m.index));
-      salida.push(lineaDeCita(m[1], m[2]));
+      salida.push({ tipo: 'cita', label: m[1], texto: m[2] });
       desde = m.index + m[0].length;
     }
     añadirFrases(bloque.texto.slice(desde));
@@ -761,6 +866,52 @@ const fraseClaves = (texto) => {
 
   return salida;
 };
+
+/**
+ * Un grupo de líneas troceadas, ya recortado y escrito con su sintaxis.
+ *
+ * Aquí es donde se aplican las cuatro reglas del recorte, y las tres primeras
+ * necesitan ver el grupo entero: cuál es la frase más larga (el 100 % del
+ * renglón) y si el predicador ha marcado algo en alguna parte.
+ *
+ * Conserva los asteriscos de lo marcado en vez de quitarlos: `TextoFormateado`
+ * (en el púlpito, en el documento y en la página pública) y `runsDeTexto` (el
+ * PDF) ya saben pintar esa negrita, así que el símbolo nunca llega a verse como
+ * carácter. Un subtítulo conserva su `##`: es la división que el predicador
+ * puso en su texto, y quien lo pinta lo saca sin el guion de las demás líneas,
+ * que es lo que lo distingue de un elemento más de la lista.
+ */
+const clavesDeLineas = (lineas) => {
+  const frases = lineas.filter((l) => l.tipo === 'frase');
+  const mayor = Math.max(0, ...frases.map((l) => l.largo));
+
+  // Si en todo el grupo no hay una sola marca ni una cita, el predicador no usa
+  // asteriscos —o todavía no ha marcado nada— y la regla 3 no puede aplicarse:
+  // dejaría la schiță vacía, que es muchísimo peor que una schiță larga. Con
+  // énfasis, en cambio, él ya ha dicho dónde está lo importante y las frases de
+  // apoyo sobran.
+  const hayEnfasis = lineas.some((l) => l.tipo === 'cita' || (l.tipo === 'frase' && l.marcada));
+
+  const salida = [];
+  for (const l of lineas) {
+    if (l.tipo === 'subtitulo') {
+      salida.push(`## ${l.texto.toUpperCase()}`);
+      continue;
+    }
+    if (l.tipo === 'cita') {
+      salida.push(lineaDeCita(l.label, l.texto));
+      continue;
+    }
+    // Regla 3: una frase sin marcar sólo entra si es de las largas del grupo.
+    if (hayEnfasis && !l.marcada && l.largo < mayor * PARTE_SECUNDARIA) continue;
+    const linea = resumenDeFrase(l.frase, presupuestoDe(l.largo, mayor));
+    if (linea) salida.push(linea);
+  }
+  return salida;
+};
+
+/** Las líneas de schiță de un campo suelto, recortadas contra sí mismas. */
+const fraseClaves = (texto) => clavesDeLineas(lineasDeCampo(texto));
 
 /**
  * Divide un texto en segmentos con formato, para imprimirlo o mostrarlo sin
@@ -776,12 +927,34 @@ const fraseClaves = (texto) => {
  */
 const PATRON_MIXTO = /\*([^*\n]+)\*|\{\{([^{}|]+)\|([^{}]+)\}\}/g;
 
+// Los puntos suspensivos con los que la schiță anuncia un corte, cuando van
+// pegados delante de un trozo con formato. Se emiten como segmento propio para
+// poder pintarlos MÁS PEQUEÑOS: son una señal de que falta texto, no texto que
+// se predique, y a cuerpo entero tres de ellos en una línea se comen el sitio de
+// una palabra de verdad. Lo pidió el propietario con el resto de la regla —«los
+// 3 puntos para que no ocupen mucho se podrían poner de un size más pequeño»—.
+const PUNTOS_DE_CORTE = /…[ \t]*$/;
+
 export const segmentarTexto = (texto) => {
   const t = typeof texto === 'string' ? texto : '';
   const segmentos = [];
   let ultimo = 0;
   for (const m of t.matchAll(PATRON_MIXTO)) {
-    if (m.index > ultimo) segmentos.push({ texto: t.slice(ultimo, m.index) });
+    if (m.index > ultimo) {
+      const previo = t.slice(ultimo, m.index);
+      const corte = PUNTOS_DE_CORTE.exec(previo);
+      if (corte) {
+        if (corte.index > 0) segmentos.push({ texto: previo.slice(0, corte.index) });
+        // Los puntos van pequeños; el espacio que los separa de la palabra
+        // siguiente, NO. Metido dentro del segmento pequeño se encogía con él y
+        // los puntos quedaban pegados a la negrita, que es lo contrario de lo
+        // que hacen: separar.
+        segmentos.push({ texto: '…', elipsis: true });
+        if (corte[0].length > 1) segmentos.push({ texto: corte[0].slice(1) });
+      } else {
+        segmentos.push({ texto: previo });
+      }
+    }
     if (m[1] !== undefined) {
       // *palabra* → negrita. Es justo lo que se marcó para verlo desde el
       // atril; en papel tiene sentido que se note lo mismo.
@@ -835,6 +1008,19 @@ export const alternarMarca = (texto, desde, hasta) => {
   if (yaMarcado) {
     const nuevo = t.slice(0, iniReal - 1) + seleccion + t.slice(finReal + 1);
     return { texto: nuevo, desde: iniReal - 1, hasta: finReal - 1 };
+  }
+
+  // La marca puede estar DENTRO de la selección en vez de alrededor, y ese caso
+  // no es raro: después de marcar, lo que queda seleccionado son los asteriscos
+  // incluidos, así que pulsar dos veces seguidas —o el atajo de teclado dos
+  // veces, que es aún más fácil— caía aquí. Sin esta rama volvía a envolver y
+  // dejaba `**palabra**`: un par de asteriscos que ningún pintor reconoce como
+  // marca y que acaban IMPRESOS, que es justo lo que la trampa 33 persigue.
+  const envuelta =
+    seleccion.length > 2 && seleccion.startsWith('*') && seleccion.endsWith('*') && !seleccion.slice(1, -1).includes('*');
+  if (envuelta) {
+    const dentro = seleccion.slice(1, -1);
+    return { texto: t.slice(0, iniReal) + dentro + t.slice(finReal), desde: iniReal, hasta: iniReal + dentro.length };
   }
 
   const nuevo = `${t.slice(0, iniReal)}*${seleccion}*${t.slice(finReal)}`;
@@ -904,16 +1090,22 @@ export const generateOutline = (content) => {
       // El comienzo de cada frase (para situarse) MÁS lo marcado con
       // asteriscos (para no perder el matiz que el predicador quiso
       // destacar), los subtítulos que él mismo puso y las citas insertadas,
-      // todo en el orden en que está escrito: `fraseClaves` recorre los
+      // todo en el orden en que está escrito: `lineasDeCampo` recorre los
       // bloques del campo, así que una cita ya no sale al final de la lista
       // sino donde se va a leer.
-      const desarrollo = [
-        ...fraseClaves(d.explain),
-        ...fraseClaves(d.illustrate),
-        ...fraseClaves(d.apply),
+      //
+      // Los cuatro campos se trocean por separado y se recortan JUNTOS: el
+      // grupo contra el que se mide cada frase es lo que va debajo de un mismo
+      // titular en el papel, y eso es el punto entero. Recortando campo a campo,
+      // la frase más larga de la ilustración se llevaba el renglón completo
+      // aunque al lado, en la explicación, hubiera otras del doble de largas.
+      const desarrollo = clavesDeLineas([
+        ...lineasDeCampo(d.explain),
+        ...lineasDeCampo(d.illustrate),
+        ...lineasDeCampo(d.apply),
         // El desarrollo de un subpunto se trata igual que el del punto.
-        ...(punto.subpoints || []).flatMap((s) => fraseClaves(c.development[s.id]?.text)),
-      ];
+        ...(punto.subpoints || []).flatMap((s) => lineasDeCampo(c.development[s.id]?.text)),
+      ]);
 
       return {
         id: punto.id,
