@@ -364,7 +364,10 @@
       // llevaba la referencia pero no el pasaje. La resuelve el cliente contra
       // la Biblia ya cargada (`pericopaDe`), igual que la instantánea del Modo
       // Amvon; la schiță no la lleva, que es una cartilla para mirar de reojo.
-      const datos = { title: sermon?.title || '', reference: referencia, pericope: pericopa };
+      // `words` decide cuánto papel le toca a la cartilla (ver
+      // `objetivoDeCaras`): son las palabras del SERMÓN, no las del resumen,
+      // porque lo que manda es lo que se va a predicar.
+      const datos = { title: sermon?.title || '', reference: referencia, pericope: pericopa, words: palabras };
       const { descargarPredica, descargarSchita } = await import('../../services/sermon-pdf.service.js');
       if (cual === 'schita') await descargarSchita(datos, outline, etiquetasPdf());
       else await descargarPredica(datos, content, etiquetasPdf());
