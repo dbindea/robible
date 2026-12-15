@@ -891,48 +891,88 @@ const columnaDeSchita = (trozos) => ({ stack: trozos, width: '*' });
 // pdfmake le da a cada cara: desde la definición esto no se ve. Pasarse
 // significa que pdfmake derrama la columna en una hoja nueva por su cuenta y
 // el orden de lectura se rompe.
-const ALTO_CARA = 538;
+//
+// **534 desde el 15 dic 2026** (antes 538), y el número ya no es a ojo: medidas
+// las 325 caras que salen de componer las cuatro predicaciones de producción en
+// toda la rejilla de escalas, la peor subestimación son 18,9 pt — un renglón
+// que envuelve donde la cuenta decía que no. La caja real son 555, así que hay
+// que dejarle un renglón entero del cuerpo más grande (1,2 × 15 × 1,107 ≈ 20 pt)
+// y el tope sale de ahí. Con 538 había un caso que se pasaba por un punto.
+const ALTO_CARA = 534;
 
-// ── La cartilla de una sola hoja ──────────────────────────────────────────
+// ── La cartilla llena el papel ────────────────────────────────────────────
 //
 // «La idea es que ocupe sólo 2 páginas, es decir 4 partes» — el propietario, el
 // 12 dic 2026, con la primera schiță larga ya impresa: cuatro puntos, siete
-// caras, dos hojas, y la última con un tercio de texto.
+// caras, dos hojas, y la última con un tercio de texto. Una hoja impresa por las
+// dos caras da CUATRO caras, y pasarse por una o dos obliga a llevar al atril
+// una hoja suelta más.
 //
-// Una hoja impresa por las dos caras da CUATRO caras. Pasarse de ahí por una o
-// dos obliga a llevar al atril una hoja suelta más, que es lo que se quiere
-// evitar; y encogiendo un poco la letra y, sobre todo, el aire entre renglones,
-// esas dos caras de más caben en las cuatro que ya hay.
+// **Y el 15 dic 2026 pidió lo contrario también**, mandando la cartilla
+// impresa: «no se ha rellenado el espacio en blanco del final… se debería
+// agrandar el texto para que cubra toda la superficie blanca del papel. Ya sea
+// por el font más grande, aunque ocupen 2 líneas algunas frases más largas, o
+// poniendo más espacio entre las líneas distintas». Hasta entonces el ajuste
+// sólo sabía ENCOGER —la escalera empezaba en el tamaño natural y bajaba—, así
+// que una cartilla que no llegaba a llenar su última cara se quedaba con el
+// hueco: la suya acababa al 71 % de la cuarta.
 //
-// La regla tiene una condición que importa tanto como el ajuste: **sólo se
-// encoge si de verdad ahorra una hoja.** El cuerpo de 15 pt no es un capricho —
-// se midió desde el atril, a 70 cm y levantando la vista (ver `T`)— así que
-// pagarlo por quedarse en siete caras en vez de ocho, que son dos hojas de
-// todas formas, sería regalar legibilidad a cambio de nada. Por eso se compone
-// primero a tamaño natural, se cuentan las hojas, y sólo se busca un ajuste que
-// baje de ahí.
+// Hoy es una sola búsqueda en las dos direcciones: **el objetivo de caras lo
+// decide el sermón, y dentro de ese objetivo se busca la composición más
+// grande que quepa.**
 //
-// Lo que se encoge y en qué orden:
+//   Fase 1, LA LETRA: la más grande que cabe, dejándole apretar el aire hasta
+//     el mínimo si hace falta. Primero la letra porque es lo que se reconoce de
+//     lejos — es el mismo criterio que ya tenía el encogido, al revés: «un
+//     renglón más junto se sigue leyendo igual de lejos, una letra más pequeña
+//     no».
+//   Fase 2, EL AIRE: con esa letra ya fijada, el más holgado que siga cabiendo.
+//     Lo que se gana en la fase 1 no se paga con renglones pegados.
 //
-//   - `aire` aprieta los márgenes y el interlineado, y es lo PRIMERO que se
-//     toca: un renglón más junto se sigue leyendo igual de lejos, mientras que
-//     una letra más pequeña no. Nunca baja del espaciado simple — el factor se
-//     aplica al aire que SOBRA de 1, no al interlineado entero.
-//   - `k` encoge la escala tipográfica entera, de modo que la jerarquía (el
-//     titular contra el cuerpo contra la cita) se mantiene igual.
-//
-// El suelo es `k = 0.76`, o sea 11,4 pt de cuerpo. Más abajo se entra en el
-// tamaño que el propietario ya rechazó una vez por no reconocer la línea de un
-// vistazo, y entonces vale más la pena gastar la hoja.
+// Al CRECER, el aire sólo separa las líneas distintas y **no estira el
+// interlineado** de una frase que ocupa dos renglones: lo pidió así —«no las
+// que no caben en una sola línea»— y tiene razón, porque estirar una frase
+// partida la hace parecer dos.
+// Una A4 apaisada son dos columnas, o sea dos caras; impresa por los dos lados,
+// cuatro. Por eso los objetivos van de dos en dos.
 const CARAS_POR_HOJA = 4;
-const AJUSTES = [
-  { k: 1, aire: 1 }, // 15 pt: lo de siempre.
-  { k: 1, aire: 0.6 }, // la misma letra, con la mitad del aire.
-  { k: 0.93, aire: 0.55 }, // 14
-  { k: 0.87, aire: 0.5 }, // 13
-  { k: 0.8, aire: 0.45 }, // 12
-  { k: 0.76, aire: 0.4 }, // 11,4 — el suelo.
+
+// La letra, de más grande a más pequeña. `k = 1` son los 15 pt medidos desde el
+// atril, a 70 cm y levantando la vista (ver `T`).
+//
+// Por arriba se para en 1,2 (18 pt): más allá los titulares de punto se van a
+// 27 pt y cualquier frase normal se parte en tres renglones, que es justo lo que
+// una cartilla no debe hacer. Por abajo, en 0,76 (11,4 pt): más pequeño no se
+// reconoce de un vistazo y vale más la pena gastar la hoja.
+// Los peldaños van de 0,5 pt en 0,5 pt: con saltos de un punto, la cartilla se
+// quedaba en el peldaño de abajo y sobraba media cara.
+const ESCALA_LETRA = [1.2, 1.17, 1.13, 1.1, 1.07, 1.03, 1, 0.97, 0.93, 0.9, 0.87, 0.83, 0.8, 0.78, 0.76];
+
+// El aire, de más holgado a más apretado. 1 es el natural. Es el ajuste fino —
+// el que acaba de llenar la última cara una vez elegida la letra—, así que va
+// en pasos más cortos.
+const ESCALA_AIRE = [1.6, 1.5, 1.4, 1.3, 1.2, 1.1, 1, 0.9, 0.8, 0.7, 0.6, 0.55, 0.5, 0.45, 0.4];
+const AIRE_MINIMO = ESCALA_AIRE[ESCALA_AIRE.length - 1];
+
+// ── Cuánto papel merece un sermón ─────────────────────────────────────────
+//
+// «Para el sermón que supera 1.000 palabras, hasta 3.000, que la hoja rellene
+// las 4 partes, es decir el folio A4 por ambas caras. Si supera 3.000 entonces
+// puedes utilizar 2 partes más, es decir una cara de hoja» (15 dic 2026).
+//
+// Se mide en palabras DEL SERMÓN y no de la cartilla a propósito: lo que decide
+// cuánto papel hace falta es lo que se va a predicar, no lo apretado que haya
+// quedado el resumen.
+// Los tamaños se escriben en caras de hoja y no en números sueltos, que es como
+// se piden: un lado, una hoja, una hoja y un lado.
+const UN_LADO = CARAS_POR_HOJA / 2;
+const CARAS_SEGUN_PALABRAS = [
+  { hasta: 1000, caras: UN_LADO },
+  { hasta: 3000, caras: CARAS_POR_HOJA },
 ];
+const CARAS_MAXIMAS = CARAS_POR_HOJA + UN_LADO;
+const objetivoDeCaras = (palabras) =>
+  (CARAS_SEGUN_PALABRAS.find((t) => palabras <= t.hasta) || { caras: CARAS_MAXIMAS }).caras;
 
 /**
  * La escala de la cartilla para un ajuste dado.
@@ -949,10 +989,14 @@ const escalaDe = ({ k, aire }) => ({
   nota: T.schitaNota * k,
   cita: T.schitaCita * k,
   m: (v) => v * aire,
-  l: (v) => 1 + (v - 1) * aire,
+  // El interlineado se aprieta pero NO se estira: por debajo de 1 el aire lo
+  // encoge, por encima se queda como está. Estirar el interlineado separa los
+  // renglones de UNA MISMA frase partida en dos, y entonces parece que son dos
+  // ideas en vez de una — «no las que no caben en una sola línea».
+  l: (v) => 1 + (v - 1) * Math.min(aire, 1),
 });
 
-const ESCALA_NATURAL = escalaDe(AJUSTES[0]);
+const ESCALA_NATURAL = escalaDe({ k: 1, aire: 1 });
 
 // ── Cuánto ocupa una línea de la cartilla ─────────────────────────────────
 //
@@ -961,15 +1005,46 @@ const ESCALA_NATURAL = escalaDe(AJUSTES[0]);
 // el origen del hueco en blanco: daba 50 caracteres por renglón donde caben 64,
 // así que una frase de una línea se contaba como dos.
 //
-//   - Un carácter de texto corriente mide 0,41 em de ancho (0,408 medido sobre
-//     frases rumanas de una predicación real).
-//   - Uno de una línea en MAYÚSCULAS, 0,58: los titulares y los rótulos del
-//     predicador van en caja alta y ocupan casi un 50 % más.
+//   - Un carácter de texto corriente cuenta 0,41 em. **No es el ancho medido
+//     (0,391), es el calibrado**: lleva dentro el margen con el que la cuenta
+//     sale siempre por arriba, que es el lado seguro — quedarse corto es lo que
+//     hace desaparecer texto (trampa 64).
+//   - Uno en NEGRITA, 0,438: la negrita de Tinos es un 6,9 % más ancha que la
+//     redonda (0,418 contra 0,391, medido con `fontkit` sobre la propia
+//     `pdf-font.js`), y ese 6,9 % se aplica al número calibrado. Hasta el 15 dic
+//     2026 había uno solo para las dos, y servía mientras la negrita fuera un
+//     adorno ocasional. Desde que la cartilla lleva énfasis en casi todas las
+//     líneas, una cara con mucha negrita se estimaba 36 pt por debajo de lo que
+//     mide: **tres líneas que se calculaban en un renglón se imprimían en dos**,
+//     la cara se declaraba llena ya pasada, y pdfmake derramaba el final en una
+//     página de más con el resto en blanco.
+//   - En MAYÚSCULAS, 0,58 y 0,615: los titulares y los rótulos del predicador
+//     van en caja alta y ocupan casi un 50 % más.
 //   - Un renglón mide 1,107 veces el cuerpo, que es `(ascendente − descendente)`
 //     de Tinos. Contar el cuerpo a secas dejaba cada línea un 10 % corta.
 const EM_CARACTER = 0.41;
+const EM_CARACTER_NEGRITA = 0.438;
 const EM_CARACTER_MAYUS = 0.58;
+const EM_CARACTER_MAYUS_NEGRITA = 0.615;
 const ALTO_DE_RENGLON = 1.107;
+
+/** El ancho medio de un carácter del nodo, en em, pesado por lo que de verdad
+ *  lleva escrito: un `text` que es un array son runs con estilos distintos, y
+ *  los de negrita son más anchos. */
+const emDeNodo = (nodo, mayus) => {
+  const normal = mayus ? EM_CARACTER_MAYUS : EM_CARACTER;
+  const negrita = mayus ? EM_CARACTER_MAYUS_NEGRITA : EM_CARACTER_NEGRITA;
+  const runs = Array.isArray(nodo.text) ? nodo.text : [nodo];
+  let total = 0;
+  let largo = 0;
+  for (const run of runs) {
+    const t = typeof run === 'string' ? run : run?.text || '';
+    const n = String(t).length;
+    total += n * (run?.bold ?? nodo.bold ? negrita : normal);
+    largo += n;
+  }
+  return largo ? total / largo : normal;
+};
 
 /**
  * Cuántos renglones impresos ocupa un texto en un ancho dado.
@@ -982,8 +1057,7 @@ const ALTO_DE_RENGLON = 1.107;
  * alto real de 120 textos, no se queda corto en ninguno y se pasa de media en
  * 0,15 renglones. Un llenado fijo (0,94) sí se quedaba corto en tres.
  */
-const renglonesDe = (texto, tamano, ancho) => {
-  const em = texto && texto === texto.toUpperCase() ? EM_CARACTER_MAYUS : EM_CARACTER;
+const renglonesDe = (texto, tamano, ancho, em = EM_CARACTER) => {
   const palabras = texto.trim().split(/\s+/).length || 1;
   const porLinea = Math.max(8, Math.floor(ancho / (tamano * em) - texto.length / palabras / 2));
   // Los saltos escritos cuentan como líneas, igual que en el folio.
@@ -1015,7 +1089,8 @@ const altoDeSchita = (nodo, ancho = ANCHO_COLUMNA_SCHITA, cuerpo = ESCALA_NATURA
   }
   const texto = textoDeRun(nodo);
   const tamano = nodo.fontSize || cuerpo;
-  return renglonesDe(texto, tamano, dentro) * tamano * ALTO_DE_RENGLON * (nodo.lineHeight || 1) + margenes;
+  const em = emDeNodo(nodo, Boolean(texto) && texto === texto.toUpperCase());
+  return renglonesDe(texto, tamano, dentro, em) * tamano * ALTO_DE_RENGLON * (nodo.lineHeight || 1) + margenes;
 };
 
 /**
@@ -1369,24 +1444,39 @@ const componerSchita = (sermon, esquema, etiquetas, E) => {
 };
 
 /**
- * La cartilla, con la letra que haga falta para no gastar una hoja de más.
+ * La cartilla, compuesta para llenar el papel que le toca al sermón.
  *
- * Ver `AJUSTES`: se compone a tamaño natural, se cuentan las hojas y sólo si
- * apretando se ahorra una entera se vuelve a componer más pequeño. Si ningún
- * ajuste llega, se devuelve la primera — encoger sin ahorrar hoja es perder
- * legibilidad a cambio de nada.
+ * Ver el bloque de `ESCALA_LETRA`: el objetivo de caras sale de las palabras
+ * del sermón (`sermon.words`), y dentro de ese objetivo se busca la
+ * composición más grande que quepa — primero la letra, luego el aire.
+ *
+ * Si ni la letra más pequeña cabe en el objetivo, se usa igualmente: el
+ * objetivo es a cuánto papel aspira la cartilla, no un tope que valga la pena
+ * pagar con una letra que no se lee desde el atril.
  */
 export const definirSchita = (sermon, esquema, etiquetas = {}) => {
-  const hojas = (caras) => Math.ceil(caras / CARAS_POR_HOJA);
-  const natural = componerSchita(sermon, esquema, etiquetas, ESCALA_NATURAL);
-  if (hojas(natural.caras) <= 1) return natural.definicion;
+  const componer = (k, aire) => componerSchita(sermon, esquema, etiquetas, escalaDe({ k, aire }));
 
-  const objetivo = (hojas(natural.caras) - 1) * CARAS_POR_HOJA;
-  for (const ajuste of AJUSTES.slice(1)) {
-    const intento = componerSchita(sermon, esquema, etiquetas, escalaDe(ajuste));
-    if (intento.caras <= objetivo) return intento.definicion;
-  }
-  return natural.definicion;
+  // Sin saber las palabras del sermón no hay objetivo que perseguir, así que no
+  // se toca nada: sale al tamaño medido desde el atril. Encoger o agrandar «por
+  // si acaso» sería decidir cuánto papel merece un sermón que no se conoce. Lo
+  // manda la pantalla de preparación en `words`; esta rama es para una llamada
+  // vieja o un test.
+  const palabras = Number(sermon?.words);
+  if (!(palabras > 0)) return componer(1, 1).definicion;
+
+  const objetivo = objetivoDeCaras(palabras);
+
+  // Fase 1 — la letra. Se prueba cada cuerpo con el aire más apretado, que es
+  // lo que de verdad dice si ese cuerpo puede caber.
+  const ultima = ESCALA_LETRA[ESCALA_LETRA.length - 1];
+  const letra = ESCALA_LETRA.find((k) => componer(k, AIRE_MINIMO).caras <= objetivo) ?? ultima;
+
+  // Fase 2 — el aire, ya con la letra fijada. El mínimo cabe siempre por
+  // construcción, salvo cuando ni la letra más pequeña llegaba.
+  const aire = ESCALA_AIRE.find((a) => componer(letra, a).caras <= objetivo) ?? AIRE_MINIMO;
+
+  return componer(letra, aire).definicion;
 };
 
 // ── API ───────────────────────────────────────────────────────────────────

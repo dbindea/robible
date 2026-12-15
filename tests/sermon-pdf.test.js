@@ -874,7 +874,8 @@ test('en la schiță la referencia y el versículo van en el MISMO renglón', ()
   const esquema = {
     points: [{ id: 'p0', title: 'PUNCT', keywords: ['{{1 Corinteni 2:12|Şi noi n-am primit duhul lumii…}}'], refs: [] }],
   };
-  const tablas = tablasDe(definirSchita(SERMON, esquema, {}));
+  const definicion = definirSchita(SERMON, esquema, {});
+  const tablas = tablasDe(definicion);
   const cita = tablas.find((t) => JSON.stringify(t).includes('1 Corinteni 2:12'));
   assert.ok(cita, 'la cita no se dibujó');
 
@@ -887,7 +888,10 @@ test('en la schiță la referencia y el versículo van en el MISMO renglón', ()
   assert.equal(etiqueta.text.trim(), '1 Corinteni 2:12');
   assert.equal(etiqueta.bold, true, 'la referencia va en negrita');
   assert.ok(texto.italics, 'y el texto del versículo en cursiva, como siempre');
-  assert.ok(dentro[0].fontSize < 15, 'un par de puntos por debajo de las ideas');
+  // Un par de puntos por debajo de las ideas, y se mide contra el cuerpo con el
+  // que salió la cartilla: desde el 15 dic 2026 ese cuerpo no es siempre 15 —
+  // puede crecer para llenar el papel.
+  assert.ok(dentro[0].fontSize < definicion.defaultStyle.fontSize, 'un par de puntos por debajo de las ideas');
   assert.deepEqual(cita.table.body[0][0].border, [true, false, false, false], 'la barra se queda');
 });
 
@@ -1035,7 +1039,7 @@ test('la conclusión sale con un guion por renglón, como el resto de la cartill
   );
 });
 
-// ── La cartilla de una sola hoja ───────────────────────────────────────────
+// ── La cartilla llena el papel que le toca ─────────────────────────────────
 
 /** El cuerpo y el interlineado con los que salió la cartilla. */
 const ajusteDe = (definicion) => {
@@ -1054,19 +1058,45 @@ const ajusteDe = (definicion) => {
 
 const hojasDe = (definicion) => Math.ceil(definicion.content.length / 2);
 
-test('una cartilla que ya cabe en una hoja no encoge ni un punto', () => {
-  // El cuerpo de 15 pt se midió desde el atril, a 70 cm y levantando la vista.
-  // No se paga por nada: sólo cuando apretando se ahorra una hoja entera.
-  const { cuerpo, interlinea } = ajusteDe(definirSchita(SERMON, esquemaDe(2, 4), {}));
-  assert.equal(cuerpo, 15);
-  assert.equal(interlinea, 1.25);
+/** Un sermón con su recuento de palabras, que es lo que decide el papel. */
+const conPalabras = (words) => ({ ...SERMON, words });
+
+test('el papel que le toca a la cartilla sale de las palabras del sermón', () => {
+  // «Para el sermón que supera 1.000 palabras, hasta 3.000, que la hoja rellene
+  // las 4 partes, es decir el folio A4 por ambas caras. Si supera 3.000 entonces
+  // puedes utilizar 2 partes más» — el propietario, 15 dic 2026.
+  const caras = (definicion) =>
+    definicion.content.reduce(
+      (a, p) => a + [p.columns[0], p.columns[2]].filter((c) => c.stack && c.stack.length).length,
+      0,
+    );
+
+  assert.ok(caras(definirSchita(conPalabras(600), esquemaDe(3, 8), {})) <= 2, 'por debajo de 1.000, una cara de hoja');
+  assert.ok(caras(definirSchita(conPalabras(2000), esquemaDe(8, 12), {})) <= 4, 'entre 1.000 y 3.000, una hoja entera');
+  assert.ok(caras(definirSchita(conPalabras(4000), esquemaDe(14, 12), {})) <= 6, 'por encima de 3.000, una cara más');
+
+  // El objetivo es a cuánto papel aspira la cartilla, no un tope que valga la
+  // pena pagar con una letra que no se lee: si ni el cuerpo más pequeño llega,
+  // se gasta la cara de más.
+  const enorme = definirSchita(conPalabras(2000), esquemaDe(40, 20), {});
+  assert.ok(caras(enorme) > 4, 'lo que no cabe, no cabe');
+  assert.ok(enorme.defaultStyle.fontSize >= 11.4, 'pero sin bajar del suelo legible');
+});
+
+test('la cartilla CRECE para llenar el papel, no sólo encoge', () => {
+  // Era el defecto que lo motivó todo: el ajuste sólo sabía bajar desde los
+  // 15 pt, así que una cartilla corta dejaba media cara en blanco. «No se ha
+  // rellenado el espacio en blanco del final… se debería agrandar el texto para
+  // que cubra toda la superficie blanca del papel.»
+  const { cuerpo } = ajusteDe(definirSchita(conPalabras(1500), esquemaDe(2, 4), {}));
+  assert.ok(cuerpo > 15, `una cartilla corta en una hoja entera tiene que crecer, y salió a ${cuerpo} pt`);
 });
 
 test('la cartilla encoge lo justo para no gastar una hoja de más', () => {
   // Ocho puntos de doce líneas se iban a seis caras, o sea dos hojas con la
   // segunda a medias. Lo pidió el propietario el 12 dic 2026 con la primera
   // schiță larga ya impresa: «la idea es que ocupe sólo 2 páginas».
-  const definicion = definirSchita(SERMON, esquemaDe(8, 12), {});
+  const definicion = definirSchita(conPalabras(2500), esquemaDe(8, 12), {});
   const { cuerpo, interlinea } = ajusteDe(definicion);
 
   assert.equal(hojasDe(definicion), 1, 'ocho puntos tienen que caber en una hoja');
@@ -1077,33 +1107,75 @@ test('la cartilla encoge lo justo para no gastar una hoja de más', () => {
 test('el aire se aprieta ANTES que la letra', () => {
   // Un renglón más junto se sigue reconociendo de lejos; una letra más pequeña
   // no. Seis puntos de doce líneas caben en una hoja sin tocar el cuerpo.
-  const { cuerpo, interlinea } = ajusteDe(definirSchita(SERMON, esquemaDe(6, 12), {}));
-  assert.equal(cuerpo, 15, 'esta cabe apretando sólo el aire');
+  const { cuerpo, interlinea } = ajusteDe(definirSchita(conPalabras(2500), esquemaDe(6, 12), {}));
+  assert.ok(cuerpo >= 15, `esta cabe apretando sólo el aire, y salió a ${cuerpo} pt`);
   assert.ok(interlinea < 1.25);
 });
 
-test('no se encoge cuando apretar no ahorraría ninguna hoja', () => {
-  // Diez puntos de catorce líneas no llegan a cuatro caras ni en el ajuste más
-  // apretado: son dos hojas se mire como se mire, así que encoger sería perder
-  // legibilidad a cambio de nada.
-  const definicion = definirSchita(SERMON, esquemaDe(10, 14), {});
-  assert.equal(hojasDe(definicion), 2);
-  assert.equal(ajusteDe(definicion).cuerpo, 15, 'sin hoja que ahorrar, la letra no se toca');
+test('sin saber las palabras del sermón, la letra no se encoge sin motivo', () => {
+  // `words` lo manda la pantalla de preparación. Quien no lo mande —un test, una
+  // llamada vieja— no puede quedarse con una cartilla ilegible: sin saber el
+  // sermón no se le impone papel, se respeta el que la cartilla pide.
+  assert.equal(ajusteDe(definirSchita(SERMON, esquemaDe(10, 14), {})).cuerpo, 15);
 });
 
-test('el cuerpo de la cartilla nunca baja del suelo legible', () => {
+test('una línea en negrita ocupa más que la misma sin negrita', () => {
+  // La negrita de Tinos es un 6,9 % más ancha que la redonda, y hasta el 15 dic
+  // 2026 el estimador las medía igual. Daba igual mientras la negrita fuera un
+  // adorno; desde que la cartilla lleva énfasis en casi todas las líneas, una
+  // cara se estimaba 36 pt por debajo de lo que mide —tres líneas calculadas en
+  // un renglón se imprimían en dos—, se declaraba llena ya pasada, y pdfmake
+  // derramaba el final en una página de más con el resto en blanco. Se vio
+  // mirando el PDF, no en los tests: el visor enseñaba tres páginas.
+  //
+  // Aquí se comprueba por el efecto observable: la misma cartilla con y sin
+  // marcas no puede caber en el mismo sitio.
+  // Las líneas van en la banda crítica: con el ancho de la redonda caben en un
+  // renglón y con el de la negrita no. Fuera de esa banda las dos versiones
+  // envuelven igual y la diferencia no se ve — que es justamente por qué el
+  // fallo pasó desapercibido hasta tener el PDF delante.
+  const relleno = (largo) => 'Cuvântul lui Dumnezeu se aseamănă cu planul unei case bune de tot'.slice(0, largo);
+  const esquema = (marcada) => ({
+    version: 2,
+    idea: 'Idea',
+    intro: [],
+    points: Array.from({ length: 6 }, (_, i) => ({
+      id: `p${i}`,
+      title: `PUNCT ${i + 1}`,
+      keywords: Array.from({ length: 10 }, (_, k) => {
+        const t = relleno(55 + (k % 6));
+        return marcada ? `*${t}*` : t;
+      }),
+      refs: [],
+    })),
+    application: '',
+    conclusion: '',
+  });
+
+  const caras = (def) =>
+    def.content.reduce((a, p) => a + [p.columns[0], p.columns[2]].filter((c) => c.stack?.length).length, 0);
+
+  assert.ok(
+    caras(definirSchita(SERMON, esquema(true), {})) > caras(definirSchita(SERMON, esquema(false), {})),
+    'la versión en negrita tiene que necesitar más caras: si mide igual, la cara se declara llena pasada y pdfmake derrama',
+  );
+});
+
+test('el cuerpo de la cartilla se queda entre el suelo legible y el techo', () => {
   // 11,4 pt es el suelo: por debajo se entra en el tamaño que el propietario ya
   // rechazó una vez —«a 11 pt había que buscar la línea»— y entonces vale más
-  // la pena gastar la hoja.
+  // la pena gastar la hoja. 18 pt es el techo: más allá, los titulares se van a
+  // 27 pt y cualquier frase normal se parte en tres renglones.
   for (const [puntos, claves] of [
+    [1, 2],
     [16, 6],
     [16, 12],
     [24, 10],
     [40, 20],
   ]) {
-    const { cuerpo } = ajusteDe(definirSchita(SERMON, esquemaDe(puntos, claves), {}));
+    const { cuerpo } = ajusteDe(definirSchita(conPalabras(2500), esquemaDe(puntos, claves), {}));
     assert.ok(cuerpo >= 11.4, `${puntos}×${claves} salió a ${cuerpo} pt, por debajo del suelo`);
-    assert.ok(cuerpo <= 15, `${puntos}×${claves} salió a ${cuerpo} pt: la cartilla no crece nunca`);
+    assert.ok(cuerpo <= 18, `${puntos}×${claves} salió a ${cuerpo} pt, por encima del techo`);
   }
 });
 
