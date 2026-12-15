@@ -268,11 +268,23 @@ test('un propósito largo no se cuela entero en la schiță', () => {
   );
 });
 
-test('la schiță recorta las frases largas', () => {
-  const c = emptyContent();
-  c.intro = 'Esta es una frase con bastantes más de seis palabras seguidas';
-  const o = generateOutline(c);
-  assert.ok(o.intro[0].endsWith('…'), `debería recortarse: ${o.intro[0]}`);
+test('la schiță recorta las frases largas, y deja enteras las que caben en un renglón', () => {
+  const linea = (intro) => generateOutline(Object.assign(emptyContent(), { intro })).intro[0];
+
+  // Una frase de más de un renglón se recorta: en el atril es una guía, no un
+  // texto para leer.
+  const larga = linea(
+    'Esta es una frase con bastantes más de seis palabras seguidas que no cabe de ninguna manera en un renglón impreso de la cartilla',
+  );
+  assert.ok(larga.endsWith('…'), `debería recortarse: ${larga}`);
+
+  // Pero una que ya cabe en el renglón sale ENTERA desde el 15 dic 2026:
+  // recortarla gasta exactamente el mismo papel —la misma línea impresa— y
+  // cuesta el final de la idea. Se vio sobre el PDF de una predicación
+  // publicada, donde la tesis del sermón se quedaba a tres palabras del final.
+  const justa = 'Esta es una frase con bastantes más de seis palabras seguidas';
+  assert.ok(justa.length < 64, 'el fixture tiene que caber en un renglón');
+  assert.equal(linea(justa), justa);
 });
 
 test('generar la schiță de un documento vacío no revienta', () => {
@@ -577,14 +589,17 @@ test('la schiță combina el comienzo de la frase con lo marcado, no uno u otro'
   // del renglón que le toca por su longitud; con algo marcado, tres palabras
   // PRINCIPALES de arranque más lo marcado.
   //
-  // «Pero que importa» se queda sin «lo» ni «es», que es lo que se pidió —
-  // palabras de dos letras no sitúan la frase y ocupan sitio. Y no lleva puntos
+  // «lo» y «es» no cuentan como palabras de arranque —no sitúan la frase— pero
+  // SÍ se imprimen: desde el 15 dic 2026 lo que sale es el trozo literal que
+  // contiene las cinco principales, no las cinco principales sueltas. Antes
+  // salía «Pero que importa *la roca*», que no es español. Y no lleva puntos
   // suspensivos delante de la marca porque no se ha dejado fuera ninguna
   // palabra principal: unos puntos que no tapan nada mandan al predicador a
   // buscar un texto que no existe.
+  // La primera cabe en un renglón, así que sale entera (15 dic 2026).
   assert.deepEqual(o.points[0].keywords, [
-    'Una primera frase larga que el corte…',
-    'Pero que importa *la roca*',
+    'Una primera frase larga que el corte automático cogería entera',
+    'Pero lo que importa es *la roca*',
   ]);
 });
 
@@ -597,19 +612,26 @@ test('una frase se recorta a la parte del renglón que le toca', () => {
     return generateOutline(c).points[0].keywords;
   };
 
-  // Sola en su grupo, una frase es la más larga y le toca el 100 % del renglón
-  // (~64 caracteres)… pero el techo de `PORCION_MAXIMA` manda: ni la más larga
-  // sale entera. De nueve palabras se quedan seis, que es el suelo — y el suelo
-  // puede pasarse del presupuesto en caracteres, que es justo para lo que está.
+  // Ésta mide 50 caracteres, así que cabe en el renglón y sale entera: el techo
+  // de `PORCION_MAXIMA` sólo manda a partir del renglón, porque por debajo
+  // recortar no ahorra ni una línea impresa (15 dic 2026).
   assert.deepEqual(claves('Nouă cuvinte exacte are această frază de aici acum'), [
-    'Nouă cuvinte exacte are această frază…',
+    'Nouă cuvinte exacte are această frază de aici acum',
   ]);
 
-  // Dos frases en el mismo grupo: la corta se recorta MÁS, en proporción a lo
-  // que mide contra la larga. Es la regla 1 — lo que se ve de cada línea dice
-  // de un vistazo cuánto texto hay debajo.
+  // Por encima del renglón sí: ni la más larga de su grupo sale entera.
+  const [pasada] = claves(
+    'Nouă cuvinte exacte are această frază de aici acum și încă vreo câteva pe deasupra ca să treacă de un rând',
+  );
+  assert.ok(pasada.endsWith('…'), `pasado el renglón se recorta: ${pasada}`);
+
+  // Dos frases en el mismo grupo, las dos por encima del renglón: la corta se
+  // recorta MÁS, en proporción a lo que mide contra la larga. Es la regla 1 —
+  // lo que se ve de cada línea dice de un vistazo cuánto texto hay debajo.
   const dos = claves(
-    'Aceasta este fraza cea mai lungă din tot grupul și ocupă un rând întreg al cartonașului. Iar aceasta este mai scurtă dar intră.',
+    'Aceasta este fraza cea mai lungă din tot grupul și ocupă un rând întreg al cartonașului de la amvon, ' +
+      'ba chiar mai mult decât atât, aproape două rânduri bune. ' +
+      'Iar aceasta este ceva mai scurtă decât prima, dar tot nu încape într-un singur rând.',
   );
   assert.equal(dos.length, 2);
   assert.ok(dos[0].length > dos[1].length, `la larga debería enseñar más: ${JSON.stringify(dos)}`);
@@ -655,6 +677,172 @@ test('una frase sin marcar es secundaria: con énfasis en el grupo, la corta no 
   assert.equal(sin.length, 2, `sin énfasis entran las dos: ${JSON.stringify(sin)}`);
 });
 
+// ── Las reglas del 15 dic 2026, leídas de las predicaciones de producción ──
+//
+// «Quiero que revises las predicaciones de producción, interpretes el texto y
+// establezcas reglas para las palabras cortas, las preposiciones, porque no
+// quiero que se pierda el sentido.» Lo que sigue son esas reglas, cada una con
+// el caso real que la motivó.
+
+test('el rasero de «secundaria» se topa: una frase de renglón y medio no es de apoyo', () => {
+  const claves = (explain) => {
+    const c = emptyContent();
+    const p = newPoint('Punct');
+    c.structure.push(p);
+    c.development[p.id] = { explain, illustrate: '', apply: '', refs: [] };
+    return generateOutline(c).points[0].keywords;
+  };
+
+  // El caso real: en «Casa zidită pe stânca», que está PUBLICADA, un punto tenía
+  // una frase de 250 caracteres y la regla 3 tiraba todo lo que no llegara a
+  // 125 — o sea 23 de sus 28 frases, la tesis incluida. Medido sobre las cuatro
+  // predicaciones de producción, se tiraba el 37,5 % y la más larga que llegó a
+  // tirarse medía 189 caracteres.
+  const monstruo =
+    'Aceasta este fraza cea mai lungă a grupului și are nevoie de foarte multe cuvinte ' +
+    'pentru a ajunge la lungimea pe care o avea fraza din predica publicată, care măsura ' +
+    'două sute cincizeci de caractere și chiar ceva mai mult decât atât, exact ca fraza ' +
+    'aceea care a dus la regula de față *marcat*';
+  const tesis = 'Contrastul se află în aceste câteva cuvinte: face si nu face';
+
+  assert.ok(monstruo.length > 240, 'el fixture tiene que ser de verdad muy largo');
+  const con = claves(`${monstruo}. ${tesis}.`);
+  assert.equal(con.length, 2, `la tesis no puede desaparecer: ${JSON.stringify(con)}`);
+
+  // Lo que sí sigue siendo de apoyo es lo corto DE VERDAD: con el tope en
+  // renglón y medio, lo más largo que puede tirarse son 47 caracteres.
+  const corta = claves(`${monstruo}. Nicodim se întreba.`);
+  assert.equal(corta.length, 1, `una frase de apunte sigue fuera: ${JSON.stringify(corta)}`);
+});
+
+test('una línea nunca termina en preposición, conjunción o artículo', () => {
+  const claves = (explain) => {
+    const c = emptyContent();
+    const p = newPoint('Punct');
+    c.structure.push(p);
+    c.development[p.id] = { explain, illustrate: '', apply: '', refs: [] };
+    return generateOutline(c).points[0].keywords;
+  };
+
+  // «Adevărata diferență NU se vede într-o…» y «…ca niste…»: la palabra que
+  // anuncia algo, pegada a los puntos suspensivos, hace parecer que falta justo
+  // una palabra ahí. Son líneas reales de producción.
+  for (const frase of [
+    'La fel si noi trebuie sa ne privim pe noi insine ca niste oameni care au primit o misiune pe durata vietii lor',
+    'Acesta lucrare este una tainica si nu este facuta de oameni, dar este descoperita oamenilor lui Dumnezeu',
+    'Cuvântul lui Dumnezeu se aseamănă cu planul unei case întocmit de cel mai bun Proiectant dintre toți',
+  ]) {
+    const [linea] = claves(`${frase}.`);
+    assert.ok(linea.length < frase.length, `el fixture tiene que recortarse: ${linea}`);
+    const ultima = linea
+      .replace(/…$/, '')
+      .split(/\s+/)
+      .pop()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[^\p{L}\p{N}]/gu, '');
+    assert.ok(
+      !['si', 'sa', 'ca', 'de', 'la', 'pe', 'cu', 'din', 'in', 'care', 'un', 'o', 'cel', 'mai', 'niste'].includes(
+        ultima,
+      ),
+      `la línea no puede acabar en «${ultima}»: ${linea}`,
+    );
+  }
+});
+
+test('la bisagra de contraste enseña lo que la frase AFIRMA, no lo que descarta', () => {
+  const claves = (explain) => {
+    const c = emptyContent();
+    const p = newPoint('Punct');
+    c.structure.push(p);
+    c.development[p.id] = { explain, illustrate: '', apply: '', refs: [] };
+    return generateOutline(c).points[0].keywords;
+  };
+
+  // «No X, SINO Y» es la figura más repetida de estas predicaciones —52 de las
+  // 280 frases de producción— y era la que peor quedaba: el recorte se lleva
+  // siempre el principio, y el principio es justo la mitad que el predicador
+  // está descartando. Esta frase salía como «Omul cu judecată nu este numit…».
+  const [linea] = claves(
+    'Omul cu judecată nu este numit înțelept pentru că știe mai multe despre construcții, ' +
+      'ci pentru că răspunde corect la cuvintele lui Isus.',
+  );
+  assert.ok(linea.includes('ci'), `la bisagra tiene que salir: ${linea}`);
+  assert.ok(linea.includes('răspunde'), `y con ella lo que afirma: ${linea}`);
+  assert.ok(linea.startsWith('Omul cu judecată'), `sin perder lo que sitúa la frase: ${linea}`);
+
+  // Una bisagra DÉBIL no basta por sí sola: «dar» sólo añade un contraste y no
+  // esconde ninguna tesis detrás. Hace falta que lo de delante vaya negado.
+  const [suave] = claves(
+    'Auzirea este un privilegiu mare pentru toți cei care vin la casa Domnului, dar aduce și o responsabilitate.',
+  );
+  assert.ok(!suave.includes('…dar') && !suave.includes('… dar'), `sin negación no hay bisagra: ${suave}`);
+
+  // Y si la bisagra va pegada al sujeto no se salta nada, así que no puede haber
+  // puntos suspensivos: anunciarían un texto que no existe.
+  const [pegada] = claves(
+    'Omul duhovnicesc, dimpotrivă, poate să judece totul, şi el însuşi nu poate fi judecat de nimeni dintre oameni.',
+  );
+  assert.ok(pegada.startsWith('Omul duhovnicesc, dimpotrivă,'), `la coma se conserva: ${pegada}`);
+  assert.ok(!pegada.slice(0, 32).includes('…'), `nada que anunciar, ningunos puntos: ${pegada}`);
+});
+
+test('el énfasis sin asteriscos también cuenta: MAYÚSCULAS, comillas y preguntas', () => {
+  const claves = (explain) => {
+    const c = emptyContent();
+    const p = newPoint('Punct');
+    c.structure.push(p);
+    c.development[p.id] = { explain, illustrate: '', apply: '', refs: [] };
+    return generateOutline(c).points[0].keywords;
+  };
+
+  // El predicador marca en mayúsculas y entrecomillando, no sólo con
+  // asteriscos: contadas sobre las 280 frases de producción, 11 llevan una
+  // palabra en mayúsculas y 26 un entrecomillado. Se reescriben como `*marca*`
+  // para que las pinten igual el Modo Amvon, el PDF y la página pública, sin una
+  // rama por consumidor.
+  const [mayus] = claves('Construirea temeliei nu aduce aplauze pentru ca ea are loc in interior, unde este ZDROBIT EUL.');
+  assert.ok(mayus.includes('*ZDROBIT EUL*'), `las mayúsculas son énfasis: ${mayus}`);
+
+  const [comillas] = claves('Despre primul om, Isus spune "aude aceste cuvinte ale Mele si LE FACE" in text.');
+  assert.ok(comillas.includes('*aude aceste cuvinte ale Mele si LE FACE*'), `el entrecomillado entero: ${comillas}`);
+  assert.ok(!comillas.includes('"'), `y sin dejar comillas sueltas: ${comillas}`);
+
+  // Una pregunta no se tira nunca por corta: la usa como subtítulo del punto.
+  const conPregunta = claves(
+    'Aceasta este fraza lunga a grupului care ocupa un rand intreg si ceva mai mult *marcat*. Ce suntem noi?',
+  );
+  assert.equal(conPregunta.length, 2, `la pregunta tiene que entrar: ${JSON.stringify(conPregunta)}`);
+
+  // Pero donde el predicador YA ha marcado, no se le adivina nada más: él ya ha
+  // dicho dónde está lo importante.
+  const [suya] = claves('El este *obarsia intelepciunii* si de aceea trebuie sa fim GASITI credinciosi Lui mereu.');
+  assert.ok(!suya.includes('*GASITI*'), `su marca manda: ${suya}`);
+});
+
+test('las palabras pequeñas de otro idioma no se comen el final de una frase rumana', () => {
+  const claves = (explain) => {
+    const c = emptyContent();
+    const p = newPoint('Punct');
+    c.structure.push(p);
+    c.development[p.id] = { explain, illustrate: '', apply: '', refs: [] };
+    return generateOutline(c).points[0].keywords;
+  };
+
+  // La lista de funcionales es una sola para los cuatro idiomas, así que hay
+  // colisiones: «sus» es posesivo en español y «arriba» en rumano, «el» es
+  // artículo en español y «Él» en rumano. Las dos se quedaron fuera de la lista
+  // — en una predicación cuyos tres puntos se titulan «EL ERA CUVÂNTUL», «EL ERA
+  // VIAȚA» y «EL ERA LUMINA», recortar «El» es perder al sujeto del sermón.
+  const [nastem] = claves(
+    'Trebuie sa ne nastem de sus, sa experimentam reinoirea care o face El in viata noastra de zi cu zi.',
+  );
+  assert.ok(nastem.includes('de sus'), `«sus» es «arriba», no un posesivo: ${nastem}`);
+
+  const [facut] = claves('Tot ceea ce vedem a fost facut de El, fiindca El este Cuvantul lui Dumnezeu in actiune.');
+  assert.ok(/\bEl\b/.test(facut), `«El» no es el artículo español: ${facut}`);
+});
+
 test('varias marcas en una frase salen separadas, cada una con sus puntos', () => {
   // El propietario: «si en una frase marco varios textos en negrita, en el
   // resumen me los pones todos juntos y esto me confunde». Pegadas una detrás
@@ -672,8 +860,12 @@ test('varias marcas en una frase salen separadas, cada una con sus puntos', () =
   // El arranque son cinco palabras principales desde el 14 dic 2026 y aquí sólo
   // hay cuatro («pe» es menuda), así que entran todas y la primera marca se queda
   // SIN puntos delante: no se ha dejado fuera nada que anunciar.
+  //
+  // Y el «pe» se imprime, aunque no cuente como principal: desde el 15 dic 2026
+  // lo que sale es el trozo LITERAL de la frase, no sus palabras principales
+  // sueltas. Antes salía «noi *durata vietii*», sin la preposición que las une.
   assert.deepEqual(generateOutline(c).points[0].keywords, [
-    'Dar pentru aceasta, noi *durata vietii* …*experimentam* …*Nasterea din Nou*',
+    'Dar pentru aceasta, noi pe *durata vietii* …*experimentam* …*Nasterea din Nou*',
   ]);
 });
 
@@ -940,11 +1132,11 @@ test('un versículo escrito a mano con su referencia marcada sale como cita', ()
     refs: [],
   };
 
-  // El corte se queda en «ci», que es intocable porque invierte la frase, y
-  // suelta el «să vă» que venía detrás: dos palabras de dos letras colgando
-  // antes de los puntos suspensivos no añaden nada y ocupan renglón.
+  // Y desde el 15 dic 2026 el «ci» no se queda colgando al final del renglón,
+  // porque la bisagra de contraste trae consigo lo que la frase afirma: antes
+  // salía «…veacului acestuia, ci…», que anuncia una oposición sin escribirla.
   assert.deepEqual(generateOutline(c).points[0].keywords, [
-    '{{Romani 12:2|Să nu vă potriviţi chipului veacului acestuia, ci…}}',
+    '{{Romani 12:2|Să nu vă potriviţi chipului veacului acestuia, ci să vă prefaceţi, prin înnoirea minţii}}',
   ]);
 });
 
@@ -963,13 +1155,18 @@ test('una marca que no es una referencia sigue siendo una marca', () => {
   // Y la línea no se queda en la marca pelada: cuando la marca ABRE la frase no
   // hay arranque que la sitúe, así que sigue con lo que viene detrás (las mismas
   // cinco palabras principales). Antes llegaban al atril como «LOGOS» a secas.
-  assert.equal(linea('*Isaia 53 sacrificiul* este ceea ce vedem'), '*Isaia 53 sacrificiul* este ceea vedem');
-  assert.equal(linea('*400 ani* de tăcere a lui Dumnezeu'), '*400 ani* tăcere lui Dumnezeu');
-  assert.equal(linea('*LOGOS* este numele grecesc al Cuvântului'), '*LOGOS* este numele grecesc Cuvântului');
+  //
+  // La cola sale LITERAL desde el 15 dic 2026: «ceea ce vedem» y no «ceea
+  // vedem», «de tăcere a lui Dumnezeu» y no «tăcere lui Dumnezeu». Las palabras
+  // de dos letras siguen sin contar como principales —las cinco que se cuentan
+  // son las mismas— pero se imprimen.
+  assert.equal(linea('*Isaia 53 sacrificiul* este ceea ce vedem'), '*Isaia 53 sacrificiul* este ceea ce vedem');
+  assert.equal(linea('*400 ani* de tăcere a lui Dumnezeu'), '*400 ani* de tăcere a lui Dumnezeu');
+  assert.equal(linea('*LOGOS* este numele grecesc al Cuvântului'), '*LOGOS* este numele grecesc al Cuvântului');
   // Y una referencia que NO abre la frase es una referencia citada de pasada,
-  // no el versículo que se va a leer. El arranque pierde el «de», que es una
-  // palabra menuda: sólo cuentan las palabras principales.
-  assert.equal(linea('Textul de azi este *Ioan 1:1-14*'), 'Textul azi este *Ioan 1:1-14*');
+  // no el versículo que se va a leer. El «de» no cuenta como palabra de
+  // arranque pero se imprime, igual que arriba.
+  assert.equal(linea('Textul de azi este *Ioan 1:1-14*'), 'Textul de azi este *Ioan 1:1-14*');
 });
 
 test('el Modo Amvon puede sacar la etiqueta pelada de una referencia', () => {
