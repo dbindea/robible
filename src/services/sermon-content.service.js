@@ -567,9 +567,30 @@ const PORCION_MAXIMA = 0.7;
 // ya un apunte, y recortarla a cinco no ahorra renglón ninguno.
 const PALABRAS_MINIMAS = 6;
 
+// Ninguna línea baja de esta parte del renglón, por mucho que la proporción le
+// dé menos. Tres cuartos es lo que mide una idea en rumano —unas ocho o nueve
+// palabras—, y por debajo la línea deja de situar la frase: lo que se leía en
+// la cartilla era «Noi ca si crestini credem…» o «Aici nu este vorba despre…»,
+// que no dicen nada de lo que venía detrás.
+const PARTE_MINIMA = 0.75;
+
 // Una frase sin marcar entra sólo si llega a esta parte de la más larga del
 // grupo. Por debajo es frase de apoyo y en la cartilla estorba.
 const PARTE_SECUNDARIA = 0.5;
+
+// Pero el rasero se topa aquí, y esto es lo que arregló el 15 dic 2026 el peor
+// defecto de la cartilla. Medido sobre las cuatro predicaciones de producción,
+// la regla de arriba tiraba el **37,5 % de las frases** (105 de 280) y la más
+// larga que llegó a tirar medía **189 caracteres** — tres renglones— sólo por
+// estar en un grupo cuya frase más larga tenía 379. En «Casa zidită pe stânca»,
+// que está publicada, un punto entero perdía 23 de sus 28 frases: desaparecían
+// la tesis («Contrastul se află în aceste câteva cuvinte: face si nu face»), el
+// plano guardado en el cajón y la pala de plástico, y quedaban cinco fragmentos.
+//
+// Una frase es «de apoyo» cuando es corta DE VERDAD, no cuando tiene al lado
+// una muy larga. Con el tope en renglón y medio, lo más largo que puede tirarse
+// son 47 caracteres —unas siete palabras— y se tira el 10 %.
+const RASERO_MAXIMO = CARACTERES_LINEA * 1.5;
 
 // Palabras de arranque antes de la primera marca, ya sin las menudas.
 //
@@ -607,38 +628,184 @@ const palabrasDe = (texto) =>
     .split(/\s+/)
     .filter((p) => ES_PALABRA.test(p));
 
-/** Las palabras que de verdad sitúan la frase: las de tres letras para arriba y
- *  las que traen cifras. Lo pidió el propietario para el arranque — «poner
- *  palabras principales de al menos 3 letras y los numeros» —, porque tres
- *  palabras de las que dos son «de» y «la» no dicen cuál es la frase. */
-const principales = (palabras) =>
-  palabras.filter(
-    (p) =>
-      /\p{N}/u.test(p) ||
-      [...p].filter((c) => /\p{L}/u.test(c)).length > LETRAS_MENUDA ||
-      MENUDAS_INTOCABLES.has(p.toLowerCase().replace(/[^\p{L}]/gu, '')),
-  );
+/** La raíz de una palabra para compararla con una lista: sin puntuación, sin
+ *  diacríticos y en minúsculas. El predicador escribe «și» y «si», «să» y «sa»,
+ *  «fiindcă» y «fiindca», a veces en la misma frase. */
+const raizDe = (p) =>
+  String(p || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[^\p{L}\p{N}]/gu, '');
 
-// Una coma o un punto y coma justo antes de los puntos suspensivos se lee como
-// un borrón («lumea,…»): el recorte se queda sin ellos.
+/**
+ * Qué palabra de verdad sitúa la frase. Lo pidió el propietario para el
+ * arranque — «poner palabras principales de al menos 3 letras y los numeros» —,
+ * porque tres palabras de las que dos son «de» y «la» no dicen cuál es la frase.
+ *
+ * Las tres letras eran un sustituto de «palabra de contenido», y desde el 15 dic
+ * 2026 hay algo mejor: `FUNCIONALES_FINAL`, que es esa lista de verdad. Con el
+ * criterio de la longitud, «con» y «las» gastaban dos de las cinco plazas del
+ * arranque y la línea salía «Jesús lo dijo con todas…» en vez de «Jesús lo dijo
+ * con todas las letras…». Se cuentan cinco palabras de CONTENIDO; las pequeñas
+ * siguen imprimiéndose, que para eso están.
+ *
+ * OJO: esto decide CUÁNTAS palabras hacen falta, nunca cuáles se imprimen. Ver
+ * `recortar`. Se define aquí, antes que `esFuncionalFinal`, porque los dos van
+ * en el mismo bloque conceptual; la referencia se resuelve al llamarlo.
+ */
+const esPrincipal = (p) =>
+  /\p{N}/u.test(p) ||
+  ([...p].filter((c) => /\p{L}/u.test(c)).length > LETRAS_MENUDA && !esFuncionalFinal(p)) ||
+  MENUDAS_INTOCABLES.has(raizDe(p));
+
+const principales = (palabras) => palabras.filter(esPrincipal);
+
+// ── Dónde puede acabar una línea ────────────────────────
 //
-// Y tampoco se corta en una palabra menuda. «Verbul folosit nu arată o apariție
-// ci o…» deja colgando ese «o» que no dice nada y que hace parecer que falta una
-// palabra justo ahí; cortando antes, «…ci…» anuncia lo mismo con un carácter. Se
-// respetan las intocables (`nu`, `ci`): ésas sí cambian la frase.
-const esMenuda = (p) => {
-  const letras = [...p].filter((c) => /\p{L}/u.test(c)).length;
-  return letras > 0 && letras <= LETRAS_MENUDA && !MENUDAS_INTOCABLES.has(p.toLowerCase().replace(/[^\p{L}]/gu, ''));
+// Las palabras con las que una línea NO puede terminar: preposiciones,
+// conjunciones, artículos, relativos y auxiliares. Son las que anuncian algo
+// que viene detrás, así que dejarlas al borde de los puntos suspensivos hace
+// parecer que falta justo una palabra — «Adevărata diferență NU se vede într-o…»
+// o «ca niste…». Se vio leyendo las cuatro predicaciones de producción el 15 dic
+// 2026.
+//
+// No es la lista de `MENUDAS_INTOCABLES`, que es la contraria: aquéllas son las
+// que no se tiran de EN MEDIO de la frase porque la invierten. Una palabra puede
+// estar en las dos —«nu» invierte la frase y tampoco puede cerrarla—, y no hay
+// contradicción: en medio se respeta, al final se recorta.
+//
+// Es UNA lista para los cuatro idiomas porque aquí no se sabe en cuál está
+// escrita la predicación, y por eso hay que mirar las colisiones. Tres se
+// quedaron FUERA a propósito:
+//
+//   «sus» — posesivo español, pero en rumano es «arriba»: con él dentro,
+//           «Trebuie să ne naștem de sus» acababa en «Trebuie să ne naștem».
+//   «an»  — artículo inglés, pero en rumano es «año».
+//   «el»  — artículo español, pero en rumano es «Él». En una predicación cuyos
+//           tres puntos se titulan «EL ERA CUVÂNTUL», «EL ERA VIAȚA» y «EL ERA
+//           LUMINA», recortar esa palabra del final de una línea es perder al
+//           sujeto de todo el sermón.
+//
+// La asimetría es deliberada: una funcional que falte sólo deja una línea algo
+// peor, mientras que una palabra de contenido metida en la lista se come el
+// final de la frase en otro idioma.
+const FUNCIONALES_FINAL = new Set(
+  (
+    // Rumano
+    'si sa ca ce cu de din la pe prin pentru despre dupa pana catre dintre asupra fara sub peste intre ' +
+    'intr intru intro intrun care carui careia carora cui cand cum unde ci dar iar insa nu mai o un una unui unei ' +
+    'niste vreo vreun unor unii unele ' +
+    'al ai ale alor lui cel cea cei cele acest acesta aceasta acel acea este sunt era fi fie am ai are au ' +
+    'as ar ati va ne le ii isi se mi ti il i s l a fiindca caci deoarece intrucat incat desi asadar deci ' +
+    // Español — sin «el», que en rumano es «Él»: ver la nota de las colisiones
+    'y e ni que como con por para desde hasta hacia sobre entre segun sin los las un unos unas del se lo ' +
+    'mi mis tu tus este esta estos estas ese esa aquel pero sino mas muy ya es son era ha han he porque pues ' +
+    // Inglés
+    'and or but of to in on at by for with from into about over under the that which who whom whose ' +
+    'is are was were be been has have had will would can could not no nor so if then than as because ' +
+    // Chino: las partículas no se separan por espacios, así que aquí no aplica
+    ''
+  )
+    .split(/\s+/)
+    .filter(Boolean),
+);
+
+/**
+ * Una palabra que no puede cerrar una línea.
+ *
+ * El rumano pega los clíticos con guion —«nu-l», «sa-ti», «s-a», «ne-a»— y eso
+ * son dos palabras funcionales escritas como una: «ci pentru că l-a auzit dar a
+ * ales să nu-l…» cerraba en un pronombre átono. Se mira pieza a pieza y sólo
+ * cuenta como funcional si lo son TODAS, para no tocar un «sa-l binecuvânteze».
+ */
+const esFuncionalFinal = (p) => {
+  const raiz = raizDe(p);
+  if (!raiz) return false;
+  // Una cifra nunca es relleno: «de 3 ore» puede cerrar perfectamente.
+  if (/\p{N}/u.test(raiz)) return false;
+  if (FUNCIONALES_FINAL.has(raiz)) return true;
+  const piezas = String(p)
+    .split(/[-'’]/)
+    .map(raizDe)
+    .filter(Boolean);
+  return piezas.length > 1 && piezas.every((t) => FUNCIONALES_FINAL.has(t));
 };
 
-const recortar = (palabras, n) => {
+/**
+ * El trozo literal de las `n` primeras palabras, cerrado donde se pueda leer.
+ *
+ * **Se imprime el texto tal cual lo escribió el predicador**, con sus
+ * preposiciones y sus artículos. Hasta el 15 dic 2026 el arranque de una frase
+ * marcada se armaba con `principales()`, es decir tirando toda palabra de dos
+ * letras: en las cuatro predicaciones de producción eso producía «nume
+ * biserici» (de «nume de biserici»), «Trebuie nastem sus» (de «Trebuie să ne
+ * naștem de sus») y, en una predicación cuyos tres puntos se titulan «EL ERA
+ * CUVÂNTUL», «EL ERA VIAȚA» y «EL ERA LUMINA», la desaparición sistemática de
+ * «El» — el sujeto de toda la predicación. `esPrincipal` sigue decidiendo
+ * cuántas palabras hacen falta para situar la frase; lo que se enseña es el
+ * trozo entero que las contiene.
+ *
+ * Y el final se limpia dos veces: la coma o el punto y coma que quedarían
+ * pegados a los puntos suspensivos («lumea,…»), y las palabras con las que una
+ * línea no puede terminar (`FUNCIONALES_FINAL`).
+ *
+ * `truncando` dice si detrás se deja algo fuera, y **sólo entonces** se recorta
+ * la funcional del final: una preposición cuelga cuando la línea se corta ahí,
+ * no cuando el texto sigue. Sin esta condición, «David escribe como un
+ * *pastor*» —donde la marca va pegada al arranque— salía «David escribe
+ * *pastor*»: se tiraban las dos palabras que enlazan con la negrita.
+ */
+const recortar = (palabras, n, truncando = true) => {
   const trozo = palabras.slice(0, n);
-  while (trozo.length > 1 && esMenuda(trozo[trozo.length - 1])) trozo.pop();
-  return trozo.join(' ').replace(/[,;:·—–-]+$/, '');
+  if (truncando) {
+    while (trozo.length > 1 && esFuncionalFinal(trozo[trozo.length - 1])) trozo.pop();
+  }
+  return trozo
+    .join(' ')
+    .replace(/[,;:·—–-]+$/, '')
+    .trim();
 };
 
-/** Las palabras que caben enteras en `tope` caracteres, con sus puntos
- *  suspensivos si se queda alguna fuera. */
+/** El trozo literal que contiene las `n` primeras palabras PRINCIPALES. */
+const recortarPrincipales = (palabras, n, truncando = true) => {
+  let vistas = 0;
+  let hasta = 0;
+  while (hasta < palabras.length && vistas < n) {
+    if (esPrincipal(palabras[hasta])) vistas += 1;
+    hasta += 1;
+  }
+  return recortar(palabras, hasta, truncando);
+};
+
+// Los signos con los que acaba una cláusula. Cortar ahí hace que la línea se lea
+// como una idea terminada y que los puntos suspensivos signifiquen «hay más» en
+// vez de «falta una palabra aquí».
+const FIN_DE_CLAUSULA = /[,;:)»"”]$/;
+
+/**
+ * Quita la comilla que se ha quedado sin pareja al recortar.
+ *
+ * Cortar dentro de un entrecomillado deja una comilla de abrir colgando
+ * —«Cunostinta ne face mai responsabili: "cui…»— y en papel eso se lee como una
+ * errata. Se cuenta el total: si es impar, sobra una y se va la última, que es
+ * siempre la que se quedó sin cerrar.
+ */
+const sinComillaSuelta = (linea) => {
+  const comillas = [...linea].filter((c) => c === '"' || c === '„' || c === '”').length;
+  if (comillas % 2 === 0) return linea;
+  const ultima = Math.max(linea.lastIndexOf('"'), linea.lastIndexOf('„'), linea.lastIndexOf('”'));
+  return `${linea.slice(0, ultima)}${linea.slice(ultima + 1)}`.replace(/\s{2,}/g, ' ').trim();
+};
+
+/**
+ * Las palabras que caben enteras en `tope` caracteres, con sus puntos
+ * suspensivos si se queda alguna fuera.
+ *
+ * Si dentro de la última cuarta parte de lo que cabe hay un final de cláusula,
+ * el corte se va allí: «Tot ceea ce vedem a fost facut de El, fiindca El este…»
+ * deja colgando media subordinada, mientras que «Tot ceea ce vedem a fost facut
+ * de El…» es la idea entera.
+ */
 const recorteACaracteres = (palabras, tope) => {
   const todo = palabras.join(' ');
   if (todo.length <= tope) return todo;
@@ -654,20 +821,98 @@ const recorteACaracteres = (palabras, tope) => {
   // El suelo de palabras puede llegar a cubrir la frase entera: entonces no se
   // ha quedado nada fuera y los puntos suspensivos serían mentira.
   if (cuantas >= palabras.length) return todo;
-  return `${recortar(palabras, cuantas)}…`;
+  // El borde de cláusula más cercano por debajo del corte, sin perder más de una
+  // cuarta parte de lo que cabía: más atrás, el ahorro de legibilidad no paga el
+  // texto que se deja fuera.
+  let corte = cuantas;
+  for (let i = cuantas; i > Math.ceil(cuantas * 0.75); i -= 1) {
+    if (FIN_DE_CLAUSULA.test(palabras[i - 1])) {
+      corte = i;
+      break;
+    }
+  }
+  return `${recortar(palabras, corte)}…`;
+};
+
+// ── La bisagra de contraste ─────────────────────────────
+//
+// «No X, SINO Y»: la figura más repetida de estas predicaciones — 52 de las 280
+// frases de las cuatro que hay en producción, el 18,6 %. Y es la que peor
+// quedaba, porque el recorte se lleva siempre el principio y el principio es
+// justo la mitad que el predicador está DESCARTANDO:
+//
+//   «Omul cu judecată nu este numit înțelept pentru că știe mai multe despre
+//    construcții, ci pentru că răspunde corect la cuvintele lui Isus»
+//
+// salía al atril como «Omul cu judecată nu este numit…». Lo que quería decir
+// —que el sabio lo es por responder al Cuvânt— no aparecía por ninguna parte.
+// Lo mismo con «Isus nu ne-a lasat singuri, ci… ne-a trimis pe Duhul Sfant» o
+// con «Imparatia care am primit-o nu este una care sa treaca…, ci este una
+// vesnica».
+//
+// Así que la bisagra se trata como una marca: la cabeza sitúa la frase, los
+// puntos suspensivos dicen que se ha saltado algo y detrás va lo que de verdad
+// afirma. Es la misma forma que ya lee el predicador en una frase marcada.
+//
+// Fuerte: la conjunción SUSTITUYE lo anterior, así que vale por sí sola.
+const BISAGRA_FUERTE =
+  /(?:^|[\s,;—–-])(ci|dimpotrivă|dimpotriva|în schimb|in schimb|sino|más bien|mas bien|rather|instead)(?=[\s,])/iu;
+// Débil: sólo AÑADE un contraste, así que no basta — «Auzirea este un privilegiu
+// mare, dar…» no esconde ninguna tesis detrás. Se acepta únicamente cuando lo
+// que hay delante va negado, que es cuando el predicador está descartando algo.
+const BISAGRA_DEBIL = /(?:^|[\s,;—–-])(dar|însă|insa|iar|pero|but|yet)(?=[\s,])/iu;
+const NEGACION = /(?:^|[\s(])(nu|n|no|not|never|nici|niciodată|niciodata|nunca|sin|without)(?=[\s'’,-]|$)/iu;
+
+/**
+ * Dónde empieza lo que la frase de verdad afirma, o `-1` si no hay bisagra.
+ *
+ * Nunca en la primera palabra: una frase que EMPIEZA por «Dar» no opone nada
+ * dentro de sí misma, sólo enlaza con la anterior.
+ */
+const bisagraDe = (texto) => {
+  for (const [patron, exigeNegacion] of [
+    [BISAGRA_FUERTE, false],
+    [BISAGRA_DEBIL, true],
+  ]) {
+    const m = patron.exec(texto);
+    if (!m) continue;
+    const inicio = m.index + m[0].length - m[1].length;
+    if (inicio === 0) continue;
+    if (exigeNegacion && !NEGACION.test(texto.slice(0, inicio))) continue;
+    return inicio;
+  }
+  return -1;
 };
 
 /**
  * Cuántos caracteres le tocan a una frase de `largo` dentro de un grupo cuya
  * frase más larga mide `mayor`.
  *
- * Tres números y en este orden: la parte proporcional del renglón, un suelo de
- * cuatro palabras (lo pone `recorteACaracteres`) y el techo de la regla 2, que
- * manda sobre los otros dos — una frase no puede salir entera ni aunque sea la
- * más corta del grupo.
+ * Cuatro números y en este orden: la parte proporcional del renglón, el suelo
+ * de `PARTE_MINIMA` —desde el 15 dic 2026—, el suelo de palabras que pone
+ * `recorteACaracteres`, y el techo de la regla 2, que manda sobre todos — una
+ * frase no puede salir entera ni aunque sea la más corta del grupo.
+ *
+ * El suelo hace falta porque la proporción sola repartía fatal cuando el grupo
+ * tenía una frase muy larga: medido en producción, el rasero mediano de un
+ * grupo es de 210 caracteres y la frase mediana mide 102, así que a la mediana
+ * le tocaban 31 caracteres — media docena de palabras para frase y media. La
+ * proporción sigue ordenando las líneas por longitud; lo que ya no hace es
+ * dejar ninguna por debajo de tres cuartos de renglón.
  */
 const presupuestoDe = (largo, mayor) =>
-  Math.min((CARACTERES_LINEA * largo) / Math.max(mayor, 1), largo * PORCION_MAXIMA);
+  // Una frase que ya cabe en un renglón sale ENTERA: recortarla no ahorra
+  // papel —ocupa la misma línea impresa— y sí cuesta el sentido. Es el mismo
+  // argumento que el suelo de `PALABRAS_MINIMAS`, un escalón más arriba, y se
+  // vio sobre el PDF de «Casa zidită pe stânca»: la tesis del sermón, «Contrastul
+  // se află în aceste câteva cuvinte: face si nu face», mide 60 caracteres y el
+  // techo de la regla 2 la dejaba en «Contrastul se află în aceste câteva…».
+  largo <= CARACTERES_LINEA
+    ? largo
+    : Math.min(
+        Math.max((CARACTERES_LINEA * largo) / Math.max(mayor, 1), CARACTERES_LINEA * PARTE_MINIMA),
+        largo * PORCION_MAXIMA,
+      );
 
 /**
  * Resume una frase para el púlpito, con la regla de arriba.
@@ -677,7 +922,7 @@ const presupuestoDe = (largo, mayor) =>
  * y no en palabras porque lo que hay que llenar es un RENGLÓN, y una frase de
  * ocho palabras cortas y otra de ocho largas no ocupan lo mismo.
  */
-const resumenDeFrase = (frase, tope) => {
+const resumenCrudo = (frase, tope) => {
   const limpio = String(frase || '').trim();
   if (!limpio) return '';
 
@@ -686,19 +931,63 @@ const resumenDeFrase = (frase, tope) => {
   // recorridos distintos (uno para el texto, otro para los huecos) se desalinea
   // en cuanto aparece una marca vacía.
   const hallazgos = [...limpio.matchAll(MARCA)].filter((m) => m[1].trim());
+  const literalDe = (trozo) => palabrasDe(quitarMarcas(trozo || ''));
+  const principalesDe = (trozo) => principales(literalDe(trozo));
+
   if (!hallazgos.length) {
     const palabras = palabrasDe(quitarMarcas(limpio));
     if (!palabras.length) return '';
+
+    // La bisagra se mira ANTES de recortar, y sólo si la frase no cabe entera:
+    // si cabe, ya se lee la oposición completa y no hay nada que recomponer.
+    //
+    // Va únicamente en el camino SIN marcas a propósito. Cuando el predicador ha
+    // marcado algo, ya ha dicho él dónde está lo importante, y adivinárselo por
+    // la gramática sería discutirle su propia predicación.
+    const corte = palabras.join(' ').length > tope ? bisagraDe(limpio) : -1;
+    if (corte > 0) {
+      const delante = limpio.slice(0, corte);
+      // Sin una sola palabra principal delante, la bisagra abre la frase de
+      // hecho aunque no esté en la posición 0: le pasa a una línea que empieza
+      // por la viñeta que escribió el predicador —«- In schimb omul nechibzuit
+      // se gândește…»—, donde la cabeza se quedaba en el guion suelto.
+      if (!principalesDe(delante).length) return recorteACaracteres(palabras, tope);
+      // Los puntos suspensivos van sólo si de verdad se salta algo. Con la
+      // bisagra pegada al sujeto —«Omul duhovnicesc, dimpotrivă, poate să
+      // judece totul»— no se salta nada, y anunciar un corte que no existe
+      // manda al predicador a buscar un texto que no está. Entonces la cabeza
+      // se escribe tal cual, con su coma.
+      const saltado = principalesDe(delante).length > PALABRAS_ARRANQUE;
+      const cabeza = saltado
+        ? `${recortarPrincipales(literalDe(delante), PALABRAS_ARRANQUE)}…`
+        : delante.trim().replace(/\s+/g, ' ');
+      // Lo que queda del renglón después de la cabeza, que es la medida de la
+      // línea: la bisagra se paga con el sitio de la línea, no con el
+      // presupuesto proporcional de la frase. Igual que una marca.
+      const resto = recorteACaracteres(
+        literalDe(limpio.slice(corte)),
+        Math.max(tope, CARACTERES_LINEA - cabeza.length - 1),
+      );
+      if (cabeza && resto) return `${cabeza} ${resto}`;
+    }
+
     return recorteACaracteres(palabras, tope);
   }
-
-  const principalesDe = (trozo) => principales(palabrasDe(quitarMarcas(trozo || '')));
 
   // El arranque es lo que hay ANTES de la primera marca: contar desde el
   // principio de la frase repetiría en el arranque las palabras que ya vienen
   // detrás en negrita.
+  //
+  // Se cuentan las principales y se imprime el trozo literal que las contiene
+  // (`recortarPrincipales`), no las principales sueltas: ver su comentario.
   const arranque = principalesDe(limpio.slice(0, hallazgos[0].index));
-  const abre = recortar(arranque, PALABRAS_ARRANQUE);
+  // Si no se deja nada fuera, el arranque enlaza con la marca y no se le toca
+  // el final: ver `recortar`.
+  const abre = recortarPrincipales(
+    literalDe(limpio.slice(0, hallazgos[0].index)),
+    PALABRAS_ARRANQUE,
+    arranque.length > PALABRAS_ARRANQUE,
+  );
 
   // Los puntos suspensivos van DELANTE de cada marca, no entre todas juntas.
   // Con las marcas pegadas una detrás de otra —«*durata vietii* *experimentam*
@@ -739,19 +1028,30 @@ const resumenDeFrase = (frase, tope) => {
   const colaQueCabe = (cola, hueco) => {
     let n = 0;
     let largo = 0;
-    while (n < cola.length && n < PALABRAS_ARRANQUE && largo + cola[n].length + 1 <= hueco) {
+    let vistas = 0;
+    // Se cuentan las principales, igual que en el arranque, pero se avanza por
+    // el texto literal: así la cola sale escrita como está y no como una lista
+    // de palabras largas.
+    while (n < cola.length && vistas < PALABRAS_ARRANQUE && largo + cola[n].length + 1 <= hueco) {
       largo += cola[n].length + 1;
+      if (esPrincipal(cola[n])) vistas += 1;
       n += 1;
     }
-    const trozo = n ? recortar(cola, n) : '';
+    const trozo = n ? recortar(cola, n, n < cola.length) : '';
     if (!trozo) return '';
+    // Si lo único que cabía era una conjunción, mejor nada: `recortar` no la
+    // tira porque nunca devuelve vacío —en el arranque eso dejaría la línea sin
+    // principio—, pero aquí la cola es opcional y «…*experimentam* si…» pone un
+    // «si» que no enlaza con nada.
+    const palabras = palabrasDe(trozo);
+    if (palabras.length === 1 && esFuncionalFinal(palabras[0])) return '';
     // Los puntos se cuentan sobre las palabras que de verdad se enseñan:
-    // `recortar` puede haber dejado fuera una menuda del final.
+    // `recortar` puede haber dejado fuera una funcional del final.
     return `${trozo}${palabrasDe(trozo).length < cola.length ? '…' : ''}`;
   };
 
   const ultima = hallazgos[hallazgos.length - 1];
-  const cola = principalesDe(limpio.slice(ultima.index + ultima[0].length));
+  const cola = literalDe(limpio.slice(ultima.index + ultima[0].length));
   const compuesto = [abre, ...trozos].filter(Boolean).join(' ');
   // Sin arranque la cola es obligatoria aunque el renglón esté lleno: una
   // palabra suelta no es una línea de cartilla. Con arranque, sólo lo que quepa.
@@ -760,6 +1060,9 @@ const resumenDeFrase = (frase, tope) => {
 
   return [abre, ...trozos].filter(Boolean).join(' ');
 };
+
+/** El resumen ya listo para imprimirse: ver `sinComillaSuelta`. */
+const resumenDeFrase = (frase, tope) => sinComillaSuelta(resumenCrudo(frase, tope));
 
 /**
  * Trocea un texto en frases, pero SIN partir por dentro de una `*marca*`.
@@ -859,6 +1162,68 @@ const REFERENCIA = /^(?:[1-5]\s+)?\p{L}[\p{L}.'’-]*(?:\s+\p{L}[\p{L}.'’-]*){
 // sitio: «Textul de hoy es… *Ioan 1:1-14*» es un énfasis, no una cita.
 const MARCA_INICIAL = /^\*([^*\n]+)\*\s*([\s\S]+)$/;
 
+// ── El énfasis que no lleva asteriscos ──────────────────
+//
+// El asterisco es la sintaxis de la casa, pero no es la única forma en que el
+// predicador señala lo importante, y las otras estaban saliendo perdiendo.
+// Contadas sobre las 280 frases de prosa de las cuatro predicaciones que hay en
+// producción (15 dic 2026):
+//
+//   *marca*                21,4 %   la sintaxis de la aplicación
+//   PALABRA EN MAYÚSCULAS   3,9 %   el énfasis de toda la vida, el de la máquina
+//   "texto entrecomillado"  9,3 %   la frase del texto, o la pregunta que lanza
+//   pregunta (?)            8,2 %   la usa como subtítulo del punto
+//
+// Las tres últimas no significaban nada para la schiță, así que una frase cuya
+// única señal fuera una de ellas se tiraba por «secundaria» —pasaba con cinco de
+// las once en mayúsculas y con ocho de los veintiséis entrecomillados— y, si
+// sobrevivía, el recorte podía llevarse por delante justo esa parte.
+//
+// Se reconocen y se reescriben como `*marca*`, que es lo que hace que no haya
+// una rama por pintor: desde ahí las tratan igual `marcadas`, el recorte, el
+// Modo Amvon, el PDF y la página pública. Es el mismo camino de la trampa 70.
+//
+// Sólo cuando el predicador NO ha marcado nada en esa frase: si ya puso
+// asteriscos, él ya ha dicho dónde está lo importante y adivinárselo sería
+// discutirle su propia predicación.
+const MAYUSCULAS = /(?<![\p{L}\p{N}*])(\p{Lu}{2,}(?:[ -]\p{Lu}{2,})*)(?![\p{L}\p{N}*])/u;
+const ENTRECOMILLADO = /["„]([^"”„\n]{3,})["”]/u;
+
+// Un entrecomillado más largo que esto ya se defiende solo en el recorte, y en
+// negrita sería un párrafo entero a voces. El renglón es la medida: lo que cabe
+// en una línea impresa es una unidad que se lee de un vistazo, y por encima ya
+// es un texto. Se midió sobre el PDF — «cui i s-a incredintat mult i se va cere
+// si mai mult» son 50 caracteres y con el tope en tres cuartos se quedaba fuera
+// por dos.
+const ENFASIS_MAXIMO = CARACTERES_LINEA;
+
+const conEnfasisImplicito = (frase) => {
+  // `CITA` lleva la bandera `g`, así que su `.test()` guarda la posición de la
+  // última coincidencia y la llamada siguiente empieza donde acabó la anterior:
+  // usarlo aquí daría `false` una de cada dos veces sobre el mismo texto. Se
+  // busca con `match`, que no arrastra estado.
+  if (marcadas(frase).length || frase.match(CITA)) return frase;
+  // El entrecomillado va PRIMERO, y no es indiferente: cuando las mayúsculas
+  // están dentro de las comillas —«Isus spune "aude aceste cuvinte ale Mele și
+  // LE FACE"»—, marcar sólo las mayúsculas dejaba la comilla de abrir sin su
+  // pareja en cuanto el recorte llegaba hasta ahí. Marcando la cita entera, la
+  // negrita abarca lo que el predicador citó y no quedan comillas sueltas.
+  for (const patron of [ENTRECOMILLADO, MAYUSCULAS]) {
+    const m = patron.exec(frase);
+    if (!m || m[1].trim().length > ENFASIS_MAXIMO) continue;
+    // Se marca el contenido, no las comillas: las comillas ya distinguen la cita
+    // en pantalla y dentro de una marca sólo son dos caracteres de renglón.
+    return `${frase.slice(0, m.index)}*${m[1].trim()}*${frase.slice(m.index + m[0].length)}`;
+  }
+  return frase;
+};
+
+/** Una frase que no se puede tirar por «secundaria» aunque sea corta: lleva una
+ *  señal de que el predicador la escribió a propósito. La pregunta va aquí y no
+ *  en `conEnfasisImplicito` porque no se puede poner en negrita media frase
+ *  interrogativa — la señal es la frase entera. */
+const esDeliberada = (texto) => /\?/.test(texto) || /:$/.test(texto.trim());
+
 /**
  * El descriptor de una frase, sin recortar todavía.
  *
@@ -872,11 +1237,16 @@ const lineaDeFrase = (frase) => {
   if (m && REFERENCIA.test(m[1].trim()) && /\p{L}/u.test(m[2])) {
     return { tipo: 'cita', label: m[1], texto: m[2] };
   }
+  // El énfasis implícito se busca DESPUÉS de la comprobación de arriba: una
+  // frase que empieza por «"Ioan 3:16" dice…» no puede convertirse primero en
+  // marca y acabar confundida con un versículo escrito a mano.
+  const conEnfasis = conEnfasisImplicito(limpio);
   return {
     tipo: 'frase',
-    frase: limpio,
-    largo: quitarMarcas(limpio).trim().length,
-    marcada: marcadas(limpio).length > 0,
+    frase: conEnfasis,
+    largo: quitarMarcas(conEnfasis).trim().length,
+    marcada: marcadas(conEnfasis).length > 0,
+    deliberada: esDeliberada(quitarMarcas(conEnfasis)),
   };
 };
 
@@ -954,6 +1324,10 @@ const lineasDeCampo = (texto) => {
 const clavesDeLineas = (lineas) => {
   const frases = lineas.filter((l) => l.tipo === 'frase');
   const mayor = Math.max(0, ...frases.map((l) => l.largo));
+  // El rasero con el que se decide si una frase es «de apoyo» va topado: ver
+  // `RASERO_MAXIMO`. El del presupuesto NO se topa, porque ahí la proporción es
+  // justo lo que ordena las líneas por longitud.
+  const rasero = Math.min(mayor, RASERO_MAXIMO);
 
   // Si en todo el grupo no hay una sola marca ni una cita, el predicador no usa
   // asteriscos —o todavía no ha marcado nada— y la regla 3 no puede aplicarse:
@@ -973,7 +1347,9 @@ const clavesDeLineas = (lineas) => {
       continue;
     }
     // Regla 3: una frase sin marcar sólo entra si es de las largas del grupo.
-    if (hayEnfasis && !l.marcada && l.largo < mayor * PARTE_SECUNDARIA) continue;
+    // Una pregunta o un anuncio de lista no se tiran por cortos: ver
+    // `esDeliberada`.
+    if (hayEnfasis && !l.marcada && !l.deliberada && l.largo < rasero * PARTE_SECUNDARIA) continue;
     const linea = resumenDeFrase(l.frase, presupuestoDe(l.largo, mayor));
     if (linea) salida.push(linea);
   }
