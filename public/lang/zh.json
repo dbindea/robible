@@ -1074,6 +1074,8 @@
       "key_black": "黑屏",
       "key_fullscreen": "全屏",
       "key_size": "文字占屏幕的比例",
+      "key_size_down": "缩小文字",
+      "key_size_up": "放大文字",
       "key_exit": "退出投影",
       "phrase_label": "或搜索词句",
       "phrase_placeholder": "包含词句……",
@@ -1081,6 +1083,7 @@
       "phrase_empty": "没有包含该词句的经文。",
       "key_swap": "互换语言",
       "panel_background": "背景",
+      "panel_music": "背景音乐",
       "panel_animation": "动画",
       "panel_language": "第二语言",
       "second_on": "第二语言：已开启",
@@ -1175,7 +1178,8 @@
     },
     "scroll": {
       "seo_title": "滚动读经 | RoBible",
-      "seo_description": "整屏逐节阅读圣经，用手指滑动即可。"
+      "seo_description": "整屏逐节阅读圣经，用手指滑动即可。",
+      "exit": "退出滚动读经"
     }
   },
   "auth": {

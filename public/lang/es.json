@@ -1074,6 +1074,8 @@
       "key_black": "Pantalla en negro",
       "key_fullscreen": "Pantalla completa",
       "key_size": "Cuánto de la pantalla llena el texto",
+      "key_size_down": "Texto más pequeño",
+      "key_size_up": "Texto más grande",
       "key_exit": "Salir de la proyección",
       "phrase_label": "O busca una expresión",
       "phrase_placeholder": "Contiene la expresión…",
@@ -1081,6 +1083,7 @@
       "phrase_empty": "Ningún versículo con esa expresión.",
       "key_swap": "Intercambiar idiomas",
       "panel_background": "Fondo",
+      "panel_music": "Música de fondo",
       "panel_animation": "Animación",
       "panel_language": "Segundo idioma",
       "second_on": "Segundo idioma: activado",
@@ -1175,7 +1178,8 @@
     },
     "scroll": {
       "seo_title": "Biblia en scroll | RoBible",
-      "seo_description": "Lee la Biblia versículo a versículo, a pantalla completa, deslizando con el dedo."
+      "seo_description": "Lee la Biblia versículo a versículo, a pantalla completa, deslizando con el dedo.",
+      "exit": "Salir de la Biblia en scroll"
     }
   },
   "auth": {

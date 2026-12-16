@@ -34,6 +34,7 @@
   import ProjectionSurface from '../../components/ProjectionSurface.svelte';
   import { parseBiblePath, getBookIdFromSlug } from '../../services/bible-route.service';
   import { _ } from '../../services/i18n.service';
+  import { musicService } from '../../services/music.service.js';
   import { navegarA } from '../../services/navigation.service';
   import {
     acotarOcupacion,
@@ -52,6 +53,7 @@
     initCompareVersion,
     selectedBibleVersion,
   } from '../../store/stores';
+  import { musicVolume, ttsAmbient } from '../../store/ttsStore.js';
   import { BIBLE_VERSIONS } from '../../config/bible-versions.js';
 
   export let bible = [];
@@ -271,6 +273,32 @@
     persistir();
   };
 
+  // ── El fondo musical ──────────────────────────────────────────────────────
+  //
+  // Comparte estado con el reproductor de la pantalla de lectura (`ttsAmbient`
+  // y `musicVolume`, los dos persistidos): quien ya eligió un ambiente para
+  // «Citește cu muzică» se lo encuentra aquí, y al revés. Dos preferencias
+  // separadas obligarían a elegir lo mismo dos veces.
+  //
+  // El panel NO se cierra al elegir —como sí hace el de fondo— porque lo normal
+  // es probar un ambiente, oírlo y pasar al siguiente; cerrándose habría que
+  // volver a abrirlo entre uno y otro. Y pulsar el botón ES el gesto de usuario
+  // que los navegadores exigen para dejar sonar audio.
+  const elegirAmbiente = async (clave) => {
+    ttsAmbient.set(clave);
+    mostrarControles();
+    if (clave === 'none') {
+      musicService.stop();
+      return;
+    }
+    await musicService.play(clave);
+    musicService.setVolume($musicVolume);
+  };
+  const fijarVolumenMusica = (valor) => {
+    musicVolume.set(valor);
+    musicService.setVolume(valor);
+  };
+
   /** Salir es VOLVER: al capítulo, a la búsqueda, a donde se estaba. */
   const salir = () => navegarA(leerOrigenScroll() || '/');
 
@@ -382,6 +410,11 @@
     clearTimeout(ocultarTimer);
     if (soltarPantalla) soltarPantalla();
     if (typeof document !== 'undefined') document.body.classList.remove('drawer-open');
+    // La música se para al salir, igual que hace `TtsPlayer`: el servicio es un
+    // módulo y sobrevive a la navegación, así que sin esto el ambiente seguiría
+    // sonando sobre el índice temático o el perfil, sin ningún control a la
+    // vista para apagarlo. El ambiente elegido sí se recuerda.
+    musicService.stop();
   });
 </script>
 
@@ -432,7 +465,13 @@
     lado={ladoControles}
     conPantallaCompleta={false}
     conProyeccion={false}
+    conMusica={true}
+    ambiente={$ttsAmbient}
+    volumenMusica={$musicVolume}
+    etiquetaSalir={$_('app.scroll.exit')}
     onPanel={alternarPanel}
+    onAmbiente={elegirAmbiente}
+    onVolumenMusica={fijarVolumenMusica}
     onSalir={salir}
     onMasGrande={masGrande}
     onMasPequeno={masPequeno}
