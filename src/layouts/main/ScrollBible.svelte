@@ -90,8 +90,6 @@
   /** El capítulo que se está recorriendo, o `null` si son resultados sueltos. */
   let recorriendo = null;
 
-  $: actual = pasajes[indice] || null;
-
   const construirCapitulo = (book, chapter) => {
     const versos = bible?.[book]?.[chapter - 1] || [];
     const nombre = map[book] || '';
@@ -197,17 +195,21 @@
     pasajes = [...pasajes, ...lista];
   };
 
-  /** Cambiar de capítulo a mano. Sin efecto sobre una lista de resultados. */
-  const irACapitulo = (paso) => {
-    if (!actual) return;
-    const base = recorriendo || { book: actual.book, chapter: actual.chapter };
-    const destino = capituloVecino(base, paso);
-    const lista = construirCapitulo(destino.book, destino.chapter);
-    if (!lista.length) return;
-    recorriendo = destino;
-    pasajes = lista;
-    indice = paso > 0 ? 0 : lista.length - 1;
-  };
+  // Aquí hubo un `irACapitulo()` con sus dos botones «‹ ›» a media altura y las
+  // teclas ← →. Se retiró el 16 dic 2026 a petición del propietario: aquí no se
+  // opera nada, se LEE, y un eje horizontal en una pantalla cuyo único gesto es
+  // subir el dedo sobra — los dos botones se comían las esquinas donde descansa
+  // el pulgar, justo encima del texto.
+  //
+  // El capítulo siguiente no se pierde: `alVerVersiculo` lo engancha solo al
+  // acercarse al final, que es lo que hace que esto no se acabe nunca. Lo que
+  // sí desaparece es ir hacia ATRÁS, y es deliberado: el carrete sólo añade
+  // hacia delante (prepender obligaría a corregir el `scrollTop` en el mismo
+  // fotograma y el salto se ve), así que retroceder significaba rehacer la
+  // lista entera. Para releer un capítulo anterior se sale y se vuelve a entrar.
+  //
+  // En la proyección las flechas y las teclas siguen: allí hay un operador
+  // buscando un pasaje delante de una congregación, que es el caso contrario.
 
   // ── Lo que ve la lámina ───────────────────────────────────────────────────
   //
@@ -408,8 +410,10 @@
 
   // ── Teclado ───────────────────────────────────────────────────────────────
   //
-  // Vertical, versículo; horizontal, capítulo. El mismo reparto que la
-  // proyección, porque es el que corresponde a lo que se lee.
+  // Sólo Escape. El versículo lo mueve el desplazamiento del propio carrete, y
+  // el eje horizontal —que en la proyección cambia de capítulo— se retiró de
+  // aquí con sus botones: ← y → vuelven a hacer lo que hacen en cualquier
+  // página, que es mover el cursor.
   const alPulsarTecla = (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const donde = e.target?.tagName;
@@ -419,14 +423,6 @@
       e.preventDefault();
       if (panelAbierto) panelAbierto = '';
       else salir();
-      return;
-    }
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      irACapitulo(1);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      irACapitulo(-1);
     }
   };
 
@@ -495,19 +491,6 @@
     <span class="pista-scroll" aria-hidden="true"><Icon name="chevron-up" /></span>
   {/if}
 
-  <!-- Las flechas de capítulo, sólo cuando se está recorriendo uno: sobre una
-       lista de resultados «el capítulo siguiente» no significa nada. -->
-  {#if recorriendo}
-    <div class="capitulos" class:capitulos--ocultos={!controlesVisibles}>
-      <button type="button" aria-label={$_('app.projection.key_prev_chapter')} on:click={() => irACapitulo(-1)}>
-        ‹
-      </button>
-      <button type="button" aria-label={$_('app.projection.key_next_chapter')} on:click={() => irACapitulo(1)}>
-        ›
-      </button>
-    </div>
-  {/if}
-
   <!-- La misma botonera que la proyección, con lo de proyectar apagado: aquí no
        hay pantalla en negro, ni animación de entrada, ni contador de
        diapositivas. Lo que queda es cómo se ve el texto, que sí importa
@@ -564,9 +547,9 @@
   }
 
   /* La flecha de «sube el dedo».
-     A media altura del lateral derecho y 4,5 rem más abajo, que es lo que la
-     aparta del botón de capítulo siguiente: medido, ese botón ocupa de 428 a
-     472 px en una pantalla de 900, exactamente el centro.
+     En el centro exacto del lateral derecho. Nació 4,5 rem más abajo para
+     esquivar el botón de capítulo siguiente, que ocupaba justo esa altura; al
+     retirarse ese botón la esquina quedó libre y vuelve a donde se pidió.
      Latido suave con una subida de 6 px: la mancha de opacidad dice «mírame» y
      el recorrido dice hacia dónde. Nunca recibe clics — se pinta sobre la zona
      por la que se desliza, que es lo que la trampa de las mitades táctiles de
@@ -590,60 +573,20 @@
     0%,
     100% {
       opacity: 0.24;
-      transform: translateY(calc(-50% + 4.5rem));
+      transform: translateY(-50%);
     }
     50% {
       opacity: 0.56;
-      transform: translateY(calc(-50% + 4.5rem - 6px));
+      transform: translateY(calc(-50% - 6px));
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .pista-scroll {
-      transform: translateY(calc(-50% + 4.5rem));
+      transform: translateY(-50%);
       opacity: 0.42;
       animation: none;
     }
   }
 
-  // Flechas de capítulo, a los lados y a media altura: el pulgar llega sin
-  // soltar el teléfono, y no compiten con el texto, que está centrado.
-  .capitulos {
-    position: absolute;
-    inset: 0;
-    z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 0.5rem;
-    pointer-events: none;
-    transition: opacity var(--motion-base) ease;
-
-    button {
-      display: inline-grid;
-      place-items: center;
-      // 2.75rem = 44 px, cómodo para un pulgar y por encima del mínimo de 24.
-      width: 2.75rem;
-      height: 2.75rem;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 50%;
-      background: rgba(20, 24, 30, 0.72);
-      color: #f2f4f7;
-      font-size: 1.4rem;
-      line-height: 1;
-      cursor: pointer;
-      // El contenedor no recibe clics —taparía el scroll de punta a punta—
-      // pero los botones sí.
-      pointer-events: auto;
-    }
-  }
-
-  .capitulos--ocultos {
-    opacity: 0;
-    pointer-events: none;
-
-    button {
-      pointer-events: none;
-    }
-  }
 </style>

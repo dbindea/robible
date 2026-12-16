@@ -863,6 +863,13 @@
 
   .reel--scroll {
     overflow-y: auto;
+    // El eje horizontal, cerrado. `overflow-y: auto` a secas deja el otro en
+    // `auto` por defecto —así lo exige la especificación cuando uno de los dos
+    // deja de ser `visible`—, y basta con que una diapositiva se pase un píxel
+    // para que el carrete admita arrastres de lado. Aquí no hay nada a los
+    // lados desde que se retiraron las flechas de capítulo, así que cualquier
+    // desplazamiento horizontal sólo puede ser un accidente del pulgar.
+    overflow-x: hidden;
     // Una pantalla por versículo, encajada: es lo que hace que se lea como un
     // pase y no como una página larga en la que el texto se parte por la mitad.
     scroll-snap-type: y mandatory;
