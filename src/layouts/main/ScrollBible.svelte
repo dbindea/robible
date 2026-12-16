@@ -30,10 +30,12 @@
    *                           libro siguiente.
    */
   import { onDestroy, onMount } from 'svelte';
+  import Icon from '../../components/Icon.svelte';
   import ProjectionControls from '../../components/ProjectionControls.svelte';
   import ProjectionSurface from '../../components/ProjectionSurface.svelte';
   import { parseBiblePath, getBookIdFromSlug } from '../../services/bible-route.service';
   import { _ } from '../../services/i18n.service';
+  import { musicService } from '../../services/music.service.js';
   import { navegarA } from '../../services/navigation.service';
   import {
     acotarOcupacion,
@@ -52,6 +54,7 @@
     initCompareVersion,
     selectedBibleVersion,
   } from '../../store/stores';
+  import { musicVolume, ttsAmbient } from '../../store/ttsStore.js';
   import { BIBLE_VERSIONS } from '../../config/bible-versions.js';
 
   export let bible = [];
@@ -86,8 +89,6 @@
   let indice = 0;
   /** El capítulo que se está recorriendo, o `null` si son resultados sueltos. */
   let recorriendo = null;
-
-  $: actual = pasajes[indice] || null;
 
   const construirCapitulo = (book, chapter) => {
     const versos = bible?.[book]?.[chapter - 1] || [];
@@ -180,6 +181,10 @@
    */
   const alVerVersiculo = (visible) => {
     if (visible < 0 || visible >= pasajes.length) return;
+    // Que CAMBIE el versículo a la vista es la prueba de que se ha desplazado:
+    // esto se llama también al montar, con el versículo de partida, y dándolo
+    // entonces por usado la pista no llegaría a verse nunca.
+    if (visible !== indice) usarPistaScroll();
     indice = visible;
     if (!recorriendo || visible < pasajes.length - MARGEN) return;
 
@@ -190,17 +195,21 @@
     pasajes = [...pasajes, ...lista];
   };
 
-  /** Cambiar de capítulo a mano. Sin efecto sobre una lista de resultados. */
-  const irACapitulo = (paso) => {
-    if (!actual) return;
-    const base = recorriendo || { book: actual.book, chapter: actual.chapter };
-    const destino = capituloVecino(base, paso);
-    const lista = construirCapitulo(destino.book, destino.chapter);
-    if (!lista.length) return;
-    recorriendo = destino;
-    pasajes = lista;
-    indice = paso > 0 ? 0 : lista.length - 1;
-  };
+  // Aquí hubo un `irACapitulo()` con sus dos botones «‹ ›» a media altura y las
+  // teclas ← →. Se retiró el 16 dic 2026 a petición del propietario: aquí no se
+  // opera nada, se LEE, y un eje horizontal en una pantalla cuyo único gesto es
+  // subir el dedo sobra — los dos botones se comían las esquinas donde descansa
+  // el pulgar, justo encima del texto.
+  //
+  // El capítulo siguiente no se pierde: `alVerVersiculo` lo engancha solo al
+  // acercarse al final, que es lo que hace que esto no se acabe nunca. Lo que
+  // sí desaparece es ir hacia ATRÁS, y es deliberado: el carrete sólo añade
+  // hacia delante (prepender obligaría a corregir el `scrollTop` en el mismo
+  // fotograma y el salto se ve), así que retroceder significaba rehacer la
+  // lista entera. Para releer un capítulo anterior se sale y se vuelve a entrar.
+  //
+  // En la proyección las flechas y las teclas siguen: allí hay un operador
+  // buscando un pasaje delante de una congregación, que es el caso contrario.
 
   // ── Lo que ve la lámina ───────────────────────────────────────────────────
   //
@@ -271,6 +280,32 @@
     persistir();
   };
 
+  // ── El fondo musical ──────────────────────────────────────────────────────
+  //
+  // Comparte estado con el reproductor de la pantalla de lectura (`ttsAmbient`
+  // y `musicVolume`, los dos persistidos): quien ya eligió un ambiente para
+  // «Citește cu muzică» se lo encuentra aquí, y al revés. Dos preferencias
+  // separadas obligarían a elegir lo mismo dos veces.
+  //
+  // El panel NO se cierra al elegir —como sí hace el de fondo— porque lo normal
+  // es probar un ambiente, oírlo y pasar al siguiente; cerrándose habría que
+  // volver a abrirlo entre uno y otro. Y pulsar el botón ES el gesto de usuario
+  // que los navegadores exigen para dejar sonar audio.
+  const elegirAmbiente = async (clave) => {
+    ttsAmbient.set(clave);
+    mostrarControles();
+    if (clave === 'none') {
+      musicService.stop();
+      return;
+    }
+    await musicService.play(clave);
+    musicService.setVolume($musicVolume);
+  };
+  const fijarVolumenMusica = (valor) => {
+    musicVolume.set(valor);
+    musicService.setVolume(valor);
+  };
+
   /** Salir es VOLVER: al capítulo, a la búsqueda, a donde se estaba. */
   const salir = () => navegarA(leerOrigenScroll() || '/');
 
@@ -286,8 +321,50 @@
   const ESPERA_MS = 8000;
   /** 'izq' | 'der' — de qué borde entra la barra, la del lado del gesto. */
   let ladoControles = 'der';
-  /** La pista del gesto, hasta que se usa por primera vez. */
-  let pistaGesto = true;
+  // ── Las pistas de gesto ───────────────────────────────────────────────────
+  //
+  // Dos cosas que no se adivinan: que la barra se esconde deslizando de lado, y
+  // que se avanza de versículo subiendo el dedo. Cada una tiene su flecha y
+  // cada una desaparece cuando se ha hecho ESE gesto, no el otro.
+  //
+  // En `sessionStorage` y no en `localStorage`: «una vez usadas, ya no en esta
+  // sesión». Que vuelvan a salir mañana no molesta y ayuda a quien lo olvidó —
+  // que es por lo que nunca se persistieron en el dispositivo. Y en
+  // `sessionStorage` y no en una variable del componente porque salir a un
+  // capítulo y volver a entrar es la misma sesión: con el estado del componente
+  // la pista reaparecía cada vez que se remontaba la pantalla.
+  const PISTA_BARRA = 'robible:scroll:pista-barra';
+  const PISTA_SCROLL = 'robible:scroll:pista-scroll';
+  const yaUsada = (clave) => {
+    try {
+      return sessionStorage.getItem(clave) === '1';
+    } catch {
+      // Modo privado o almacenamiento bloqueado: se enseña la pista, que es el
+      // lado inofensivo de equivocarse.
+      return false;
+    }
+  };
+  const darPorUsada = (clave) => {
+    try {
+      sessionStorage.setItem(clave, '1');
+    } catch {
+      /* igual que arriba */
+    }
+  };
+
+  let pistaGesto = !yaUsada(PISTA_BARRA);
+  let pistaScroll = !yaUsada(PISTA_SCROLL);
+
+  const usarPistaBarra = () => {
+    if (!pistaGesto) return;
+    pistaGesto = false;
+    darPorUsada(PISTA_BARRA);
+  };
+  const usarPistaScroll = () => {
+    if (!pistaScroll) return;
+    pistaScroll = false;
+    darPorUsada(PISTA_SCROLL);
+  };
 
   const mostrarControles = () => {
     controlesVisibles = true;
@@ -316,7 +393,7 @@
     // El `1.4` descarta la diagonal de un scroll hecho con el pulgar, que
     // siempre se va un poco de lado.
     if (Math.abs(dx) < DESLIZAMIENTO_MINIMO || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-    pistaGesto = false;
+    usarPistaBarra();
     if (controlesVisibles) {
       clearTimeout(ocultarTimer);
       panelAbierto = '';
@@ -333,8 +410,10 @@
 
   // ── Teclado ───────────────────────────────────────────────────────────────
   //
-  // Vertical, versículo; horizontal, capítulo. El mismo reparto que la
-  // proyección, porque es el que corresponde a lo que se lee.
+  // Sólo Escape. El versículo lo mueve el desplazamiento del propio carrete, y
+  // el eje horizontal —que en la proyección cambia de capítulo— se retiró de
+  // aquí con sus botones: ← y → vuelven a hacer lo que hacen en cualquier
+  // página, que es mover el cursor.
   const alPulsarTecla = (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     const donde = e.target?.tagName;
@@ -344,14 +423,6 @@
       e.preventDefault();
       if (panelAbierto) panelAbierto = '';
       else salir();
-      return;
-    }
-    if (e.key === 'ArrowRight') {
-      e.preventDefault();
-      irACapitulo(1);
-    } else if (e.key === 'ArrowLeft') {
-      e.preventDefault();
-      irACapitulo(-1);
     }
   };
 
@@ -382,6 +453,11 @@
     clearTimeout(ocultarTimer);
     if (soltarPantalla) soltarPantalla();
     if (typeof document !== 'undefined') document.body.classList.remove('drawer-open');
+    // La música se para al salir, igual que hace `TtsPlayer`: el servicio es un
+    // módulo y sobrevive a la navegación, así que sin esto el ambiente seguiría
+    // sonando sobre el índice temático o el perfil, sin ningún control a la
+    // vista para apagarlo. El ambiente elegido sí se recuerda.
+    musicService.stop();
   });
 </script>
 
@@ -406,17 +482,13 @@
     <p class="pista-gesto">{$_('app.projection.swipe_hint')}</p>
   {/if}
 
-  <!-- Las flechas de capítulo, sólo cuando se está recorriendo uno: sobre una
-       lista de resultados «el capítulo siguiente» no significa nada. -->
-  {#if recorriendo}
-    <div class="capitulos" class:capitulos--ocultos={!controlesVisibles}>
-      <button type="button" aria-label={$_('app.projection.key_prev_chapter')} on:click={() => irACapitulo(-1)}>
-        ‹
-      </button>
-      <button type="button" aria-label={$_('app.projection.key_next_chapter')} on:click={() => irACapitulo(1)}>
-        ›
-      </button>
-    </div>
+  <!-- Que se avanza subiendo el dedo tampoco se adivina. La flecha va a la
+       derecha y a media altura, pero BAJADA: justo ahí está el botón de
+       capítulo siguiente, y encima de él sería una flecha más en el mismo
+       sitio en vez de una pista. Apunta hacia arriba porque ése es el gesto —
+       «un verset pe tot ecranul și degetul în sus». -->
+  {#if pistaScroll}
+    <span class="pista-scroll" aria-hidden="true"><Icon name="chevron-up" /></span>
   {/if}
 
   <!-- La misma botonera que la proyección, con lo de proyectar apagado: aquí no
@@ -432,7 +504,14 @@
     lado={ladoControles}
     conPantallaCompleta={false}
     conProyeccion={false}
+    conMusica={true}
+    ambiente={$ttsAmbient}
+    volumenMusica={$musicVolume}
+    etiquetaSalir={$_('app.scroll.exit')}
+    pistaDeslizar={pistaGesto}
     onPanel={alternarPanel}
+    onAmbiente={elegirAmbiente}
+    onVolumenMusica={fijarVolumenMusica}
     onSalir={salir}
     onMasGrande={masGrande}
     onMasPequeno={masPequeno}
@@ -467,44 +546,47 @@
     pointer-events: none;
   }
 
-  // Flechas de capítulo, a los lados y a media altura: el pulgar llega sin
-  // soltar el teléfono, y no compiten con el texto, que está centrado.
-  .capitulos {
+  /* La flecha de «sube el dedo».
+     En el centro exacto del lateral derecho. Nació 4,5 rem más abajo para
+     esquivar el botón de capítulo siguiente, que ocupaba justo esa altura; al
+     retirarse ese botón la esquina quedó libre y vuelve a donde se pidió.
+     Latido suave con una subida de 6 px: la mancha de opacidad dice «mírame» y
+     el recorrido dice hacia dónde. Nunca recibe clics — se pinta sobre la zona
+     por la que se desliza, que es lo que la trampa de las mitades táctiles de
+     la proyección ya enseñó. */
+  .pista-scroll {
     position: absolute;
-    inset: 0;
+    right: 1.55rem;
+    top: 50%;
     z-index: 2;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 0.5rem;
+    display: grid;
+    place-items: center;
+    color: #f2f4f7;
     pointer-events: none;
-    transition: opacity var(--motion-base) ease;
+    --icon-size: 1.6rem;
+    animation: pista-scroll 2.8s ease-in-out infinite;
+  }
 
-    button {
-      display: inline-grid;
-      place-items: center;
-      // 2.75rem = 44 px, cómodo para un pulgar y por encima del mínimo de 24.
-      width: 2.75rem;
-      height: 2.75rem;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      border-radius: 50%;
-      background: rgba(20, 24, 30, 0.72);
-      color: #f2f4f7;
-      font-size: 1.4rem;
-      line-height: 1;
-      cursor: pointer;
-      // El contenedor no recibe clics —taparía el scroll de punta a punta—
-      // pero los botones sí.
-      pointer-events: auto;
+  // El centrado vertical va dentro de los fotogramas, no en una declaración
+  // aparte: la animación pisa `transform` y la flecha se iría de sitio.
+  @keyframes pista-scroll {
+    0%,
+    100% {
+      opacity: 0.24;
+      transform: translateY(-50%);
+    }
+    50% {
+      opacity: 0.56;
+      transform: translateY(calc(-50% - 6px));
     }
   }
 
-  .capitulos--ocultos {
-    opacity: 0;
-    pointer-events: none;
-
-    button {
-      pointer-events: none;
+  @media (prefers-reduced-motion: reduce) {
+    .pista-scroll {
+      transform: translateY(-50%);
+      opacity: 0.42;
+      animation: none;
     }
   }
+
 </style>

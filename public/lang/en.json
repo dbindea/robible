@@ -1074,6 +1074,8 @@
       "key_black": "Blank the screen",
       "key_fullscreen": "Full screen",
       "key_size": "How much of the screen the text fills",
+      "key_size_down": "Smaller text",
+      "key_size_up": "Larger text",
       "key_exit": "Leave projection",
       "phrase_label": "Or search a phrase",
       "phrase_placeholder": "Contains the phrase…",
@@ -1081,6 +1083,7 @@
       "phrase_empty": "No verse contains that phrase.",
       "key_swap": "Swap languages",
       "panel_background": "Background",
+      "panel_music": "Background music",
       "panel_animation": "Animation",
       "panel_language": "Second language",
       "second_on": "Second language: on",
@@ -1175,7 +1178,8 @@
     },
     "scroll": {
       "seo_title": "Scroll Bible | RoBible",
-      "seo_description": "Read the Bible verse by verse, full screen, by swiping."
+      "seo_description": "Read the Bible verse by verse, full screen, by swiping.",
+      "exit": "Leave the scroll Bible"
     }
   },
   "auth": {

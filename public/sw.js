@@ -1,4 +1,4 @@
-const CACHE_NAME = 'robible-v43';
+const CACHE_NAME = 'robible-v44';
 
 const CORE_ASSETS = [
   '/',

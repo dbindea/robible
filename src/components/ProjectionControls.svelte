@@ -14,6 +14,7 @@
   import Icon from './Icon.svelte';
   import { _ } from '../services/i18n.service';
   import { BIBLE_VERSIONS } from '../config/bible-versions.js';
+  import { AMBIENCES } from '../services/music.service.js';
   import { backgroundCss, IMAGE_BACKGROUNDS } from '../services/verse-image.service';
   import { ANIMACIONES, OCUPACION_MAXIMA, OCUPACION_MINIMA, acotarOcupacion } from '../services/projection.service';
   import { compareWithVersion, selectedBibleVersion } from '../store/stores';
@@ -49,6 +50,31 @@
    * hay pantalla que apagar entre canto y canto ni diapositiva que contar.
    */
   export let conProyeccion = true;
+  /**
+   * El fondo musical. Sólo donde se LEE: delante de una congregación nadie
+   * quiere que el proyector se ponga a sonar, y la música de la pantalla de
+   * lectura ya la gobierna su propio reproductor.
+   */
+  export let conMusica = false;
+  /** Clave de `AMBIENCES` o 'none'. */
+  export let ambiente = 'none';
+  export let volumenMusica = 0.15;
+  /**
+   * Qué dice el botón de salir.
+   *
+   * No se puede dar por supuesto «Ieși din proiecție»: esta botonera también
+   * es la de la Biblia a scroll, donde no se está proyectando nada y ese texto
+   * era sencillamente falso — lo leía en voz alta cualquier lector de pantalla.
+   */
+  export let etiquetaSalir = '';
+  /**
+   * Las flechas de los dos extremos, que dicen que la barra se va deslizando.
+   *
+   * Van sueltas del flujo (`position: absolute`), así que no le roban ni un
+   * píxel de ancho: la barra ya va justa en un móvil estrecho y una pista no
+   * puede ser lo que la parta en dos renglones.
+   */
+  export let pistaDeslizar = false;
 
   export let onPanel = () => {};
   export let onSalir = () => {};
@@ -71,6 +97,13 @@
   export let avisoBlanco = '';
   export let onImagenBlanco = () => {};
   export let onQuitarBlanco = () => {};
+  export let onAmbiente = () => {};
+  export let onVolumenMusica = () => {};
+
+  $: textoSalir = etiquetaSalir || $_('app.projection.key_exit');
+  // La barra de lectura no tiene los ocho botones de la consola, así que no
+  // necesita ir apretada: ver el comentario de `.controles--lectura`.
+  $: lectura = !conProyeccion;
 
   const elegirImagen = (e) => {
     const file = e.currentTarget.files?.[0];
@@ -147,6 +180,53 @@
       <p class="panel__nota panel__nota--error" role="alert">{avisoBlanco}</p>
     {/if}
   </div>
+{:else if panelAbierto === 'musica'}
+  <div class="panel">
+    <p class="panel__titulo">{$_('app.projection.panel_music')}</p>
+    <div class="opciones">
+      <!-- Las claves de ambiente se piden con plantilla, igual que en
+           `TtsPlayer`: el test de i18n no las ve (trampas 34 y 77), así que
+           añadir un ambiente obliga a escribir `app.tts.ambient_<clave>` en
+           los cuatro idiomas y a comprobarlo en el navegador. -->
+      <button
+        type="button"
+        class="opcion"
+        class:opcion--activa={ambiente === 'none'}
+        aria-pressed={ambiente === 'none'}
+        on:click={() => onAmbiente('none')}
+      >
+        {$_('app.tts.ambient_none')}
+      </button>
+      {#each AMBIENCES as a (a.key)}
+        <button
+          type="button"
+          class="opcion"
+          class:opcion--activa={ambiente === a.key}
+          aria-pressed={ambiente === a.key}
+          on:click={() => onAmbiente(a.key)}
+        >
+          {$_(`app.tts.ambient_${a.key}`)}
+        </button>
+      {/each}
+    </div>
+
+    <!-- El volumen sólo cuando hay algo sonando: un deslizador que no mueve
+         nada parece estropeado. -->
+    {#if ambiente !== 'none'}
+      <label class="volumen">
+        <span>{$_('app.tts.volume_music')}</span>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value={volumenMusica}
+          style="--range-fill: {Math.round(volumenMusica * 100)}%"
+          on:input={(e) => onVolumenMusica(Number(e.currentTarget.value))}
+        />
+      </label>
+    {/if}
+  </div>
 {:else if panelAbierto === 'animacion'}
   <div class="panel">
     <p class="panel__titulo">{$_('app.projection.panel_animation')}</p>
@@ -204,47 +284,75 @@
   class:controles--ocultos={!visibles}
   class:controles--izq={lado === 'izq'}
   class:controles--der={lado === 'der'}
+  class:controles--lectura={lectura}
   on:mouseenter={onEntrar}
   on:mouseleave={onSalirDeControles}
 >
-  <button
-    type="button"
-    on:click={onSalir}
-    title={$_('app.projection.key_exit')}
-    aria-label={$_('app.projection.key_exit')}
-  >
+  <!-- Decorativas y `aria-hidden`: lo que enseñan es un gesto táctil, y para
+       quien navega con teclado o lector de pantalla no significan nada —ahí la
+       barra no se esconde sola—. El texto de la pista ya lo dice en palabras. -->
+  {#if pistaDeslizar}
+    <span class="pista-lado pista-lado--izq" aria-hidden="true"><Icon name="arrow-left" /></span>
+    <span class="pista-lado pista-lado--der" aria-hidden="true"><Icon name="arrow-right" /></span>
+  {/if}
+  <button type="button" on:click={onSalir} title={textoSalir} aria-label={textoSalir}>
     <Icon name="close" />
   </button>
-  <button type="button" on:click={onMasPequeno} aria-label={$_('app.projection.key_size')}><Icon name="minus" /></button
+  <!-- Salir no es un ajuste: separarlo evita que el pulgar lo confunda con el
+       botón de al lado, que es el que se pulsa a menudo. -->
+  {#if lectura}
+    <span class="controles__filete" aria-hidden="true"></span>
+  {/if}
+  <!-- Las dos etiquetas eran la misma —«Cât din ecran umple textul»— en los dos
+       botones, así que con lector de pantalla no había forma de saber cuál
+       encogía y cuál agrandaba. -->
+  <button
+    type="button"
+    on:click={onMasPequeno}
+    title={$_('app.projection.key_size_down')}
+    aria-label={$_('app.projection.key_size_down')}><Icon name="minus" /></button
   >
   <!-- Cuánto de la pantalla llena el texto. Es un número, no una sensación: sin
        verlo, el operador no sabe si está al 60 o al 95 y acaba pulsando hasta
        que «se vea bien», que en una pantalla de iglesia es tarde.
-       Y se puede escribir: ir del 95 al 60 son siete pulsaciones del botón y
-       una sola tecleada. -->
-  <label class="controles__ocupacion">
-    <input
-      type="number"
-      min={OCUPACION_MINIMA}
-      max={OCUPACION_MAXIMA}
-      step="1"
-      inputmode="numeric"
-      bind:value={textoOcupacion}
-      on:focus={() => (editando = true)}
-      on:blur={aplicarOcupacion}
-      on:keydown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          aplicarOcupacion();
-          e.currentTarget.blur();
-        }
-      }}
-      aria-label={$_('app.projection.key_size')}
-      title={$_('app.projection.key_size')}
-    />
-    <span aria-hidden="true">%</span>
-  </label>
-  <button type="button" on:click={onMasGrande} aria-label={$_('app.projection.key_size')}><Icon name="plus" /></button>
+
+       Que además se pueda ESCRIBIR es un acierto en la consola —ir del 95 al 60
+       son siete pulsaciones del botón y una sola tecleada—, pero no leyendo: en
+       el sofá el campo abre el teclado numérico del móvil justo encima del
+       versículo, para ahorrarse dos toques en el botón de al lado. Allí el
+       número se enseña y nada más. -->
+  {#if lectura}
+    <span class="controles__ocupacion controles__ocupacion--fija">{prefs.ocupacion}%</span>
+  {:else}
+    <label class="controles__ocupacion">
+      <input
+        type="number"
+        min={OCUPACION_MINIMA}
+        max={OCUPACION_MAXIMA}
+        step="1"
+        inputmode="numeric"
+        bind:value={textoOcupacion}
+        on:focus={() => (editando = true)}
+        on:blur={aplicarOcupacion}
+        on:keydown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            aplicarOcupacion();
+            e.currentTarget.blur();
+          }
+        }}
+        aria-label={$_('app.projection.key_size')}
+        title={$_('app.projection.key_size')}
+      />
+      <span aria-hidden="true">%</span>
+    </label>
+  {/if}
+  <button
+    type="button"
+    on:click={onMasGrande}
+    title={$_('app.projection.key_size_up')}
+    aria-label={$_('app.projection.key_size_up')}><Icon name="plus" /></button
+  >
   <button
     type="button"
     class:controles__activo={panelAbierto === 'fondo'}
@@ -254,6 +362,19 @@
   >
     <Icon name="palette" />
   </button>
+  {#if conMusica}
+    <!-- Macizo cuando suena algo, en contorno cuando no: el patrón de iOS que
+         usa toda la aplicación para los botones con estado. -->
+    <button
+      type="button"
+      class:controles__activo={panelAbierto === 'musica'}
+      on:click={() => onPanel('musica')}
+      title={$_('app.projection.panel_music')}
+      aria-label={$_('app.projection.panel_music')}
+    >
+      <Icon name="music" weight={ambiente === 'none' ? 'regular' : 'fill'} />
+    </button>
+  {/if}
   {#if conProyeccion}
     <button
       type="button"
@@ -380,6 +501,110 @@
 
   .controles__activo {
     background: rgba(255, 255, 255, 0.2) !important;
+  }
+
+  /* ── La barra de LECTURA ───────────────────────────────────────────────────
+     La compresión de aquí abajo —35 px separados 2,4— la impone la consola de
+     proyección, que mete ocho botones y el contador en una fila de móvil. La
+     Biblia a scroll tiene seis y estaba pagando una restricción que no tiene:
+     objetivos pequeños, casi pegados, y el pulgar acertando por aproximación
+     en la única pantalla pensada para usarse tumbado.
+
+     Aquí crece con el ancho disponible en vez de fijar un número: el suelo son
+     los 2,2 rem de siempre (para que un móvil de 320 px no desborde) y el techo
+     2,75 rem, que es lo cómodo para un pulgar. La especificidad va doblada a
+     propósito —`.controles.controles--lectura`— para ganarle a la media query
+     del móvil esté donde esté en la hoja. */
+  .controles.controles--lectura {
+    gap: clamp(0.2rem, 1.1vw, 0.4rem);
+    padding: 0.4rem 0.5rem;
+
+    button {
+      width: clamp(2.2rem, 10.5vw, 2.75rem);
+      height: clamp(2.2rem, 10.5vw, 2.75rem);
+      --icon-size: clamp(1rem, 4.4vw, 1.2rem);
+    }
+  }
+
+  /* Las flechas que dicen «esto se desliza y se esconde».
+     Fuera del flujo para no ensanchar la barra, sin recibir clics —van sobre el
+     borde curvo, justo por fuera del primer y del último botón— y a media
+     altura. El latido es muy suave a propósito: tiene que verse sin tirar de la
+     mirada mientras se lee, y desaparece en cuanto se usa el gesto. */
+  .pista-lado {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    color: #f2f4f7;
+    pointer-events: none;
+    --icon-size: 0.8rem;
+  }
+
+  .pista-lado--izq {
+    left: 0.15rem;
+    animation: pista-lado-izq 2.8s ease-in-out infinite;
+  }
+
+  .pista-lado--der {
+    right: 0.15rem;
+    animation: pista-lado-der 2.8s ease-in-out infinite;
+  }
+
+  // El `translateY(-50%)` del centrado va DENTRO de los fotogramas: separado en
+  // su propia declaración, la animación lo pisaría y las flechas se irían a la
+  // esquina. Es la misma lección del `translateX(-50%)` de la barra en móvil.
+  @keyframes pista-lado-izq {
+    0%,
+    100% {
+      opacity: 0.26;
+      transform: translate(0, -50%);
+    }
+    50% {
+      opacity: 0.58;
+      transform: translate(-3px, -50%);
+    }
+  }
+
+  @keyframes pista-lado-der {
+    0%,
+    100% {
+      opacity: 0.26;
+      transform: translate(0, -50%);
+    }
+    50% {
+      opacity: 0.58;
+      transform: translate(3px, -50%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pista-lado {
+      transform: translateY(-50%);
+      opacity: 0.45;
+      animation: none;
+    }
+  }
+
+  // Separa «salir» del resto. Es la única acción que no es un ajuste.
+  .controles__filete {
+    flex: 0 0 auto;
+    align-self: stretch;
+    width: 1px;
+    margin: 0.2rem 0.1rem;
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  // El porcentaje sin campo: un número que se lee, no un control. Sin borde a
+  // propósito — con él parecía un campo que no respondía al tocarlo.
+  .controles__ocupacion--fija {
+    padding: 0 0.3rem;
+    border: 0;
+    color: #f2f4f7;
+    font-size: 0.78rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   // El campo y su «%», como una sola pieza. Colores fijos igual que el resto de
@@ -603,5 +828,38 @@
   .opcion--activa {
     border-color: #f2f4f7;
     background: rgba(255, 255, 255, 0.16);
+  }
+
+  // El volumen de la música.
+  //
+  // `global.css` dibuja los `input[type=range]` a mano con tokens de paleta
+  // (ver la trampa de `accent-color`), y este panel NO va con la paleta del
+  // usuario: tiene fondo fijo oscuro. Con Lumină puesta, `--wash-hover` es una
+  // tinta oscura y la parte sin rellenar de la pista desaparecía contra el
+  // panel; `--color-surface`, que dibuja el aro del pulgar, se iba al revés en
+  // las paletas oscuras. Se redefinen los dos aquí, que es lo que hace el
+  // resto del panel con sus colores.
+  .volumen {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    color: #98a2b3;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+
+    span {
+      flex: 0 0 auto;
+    }
+
+    input[type='range'] {
+      --wash-hover: rgba(255, 255, 255, 0.22);
+      --color-surface: #14181e;
+      min-width: 8rem;
+    }
   }
 </style>
