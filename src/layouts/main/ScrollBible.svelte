@@ -30,6 +30,7 @@
    *                           libro siguiente.
    */
   import { onDestroy, onMount } from 'svelte';
+  import Icon from '../../components/Icon.svelte';
   import ProjectionControls from '../../components/ProjectionControls.svelte';
   import ProjectionSurface from '../../components/ProjectionSurface.svelte';
   import { parseBiblePath, getBookIdFromSlug } from '../../services/bible-route.service';
@@ -182,6 +183,10 @@
    */
   const alVerVersiculo = (visible) => {
     if (visible < 0 || visible >= pasajes.length) return;
+    // Que CAMBIE el versículo a la vista es la prueba de que se ha desplazado:
+    // esto se llama también al montar, con el versículo de partida, y dándolo
+    // entonces por usado la pista no llegaría a verse nunca.
+    if (visible !== indice) usarPistaScroll();
     indice = visible;
     if (!recorriendo || visible < pasajes.length - MARGEN) return;
 
@@ -314,8 +319,50 @@
   const ESPERA_MS = 8000;
   /** 'izq' | 'der' — de qué borde entra la barra, la del lado del gesto. */
   let ladoControles = 'der';
-  /** La pista del gesto, hasta que se usa por primera vez. */
-  let pistaGesto = true;
+  // ── Las pistas de gesto ───────────────────────────────────────────────────
+  //
+  // Dos cosas que no se adivinan: que la barra se esconde deslizando de lado, y
+  // que se avanza de versículo subiendo el dedo. Cada una tiene su flecha y
+  // cada una desaparece cuando se ha hecho ESE gesto, no el otro.
+  //
+  // En `sessionStorage` y no en `localStorage`: «una vez usadas, ya no en esta
+  // sesión». Que vuelvan a salir mañana no molesta y ayuda a quien lo olvidó —
+  // que es por lo que nunca se persistieron en el dispositivo. Y en
+  // `sessionStorage` y no en una variable del componente porque salir a un
+  // capítulo y volver a entrar es la misma sesión: con el estado del componente
+  // la pista reaparecía cada vez que se remontaba la pantalla.
+  const PISTA_BARRA = 'robible:scroll:pista-barra';
+  const PISTA_SCROLL = 'robible:scroll:pista-scroll';
+  const yaUsada = (clave) => {
+    try {
+      return sessionStorage.getItem(clave) === '1';
+    } catch {
+      // Modo privado o almacenamiento bloqueado: se enseña la pista, que es el
+      // lado inofensivo de equivocarse.
+      return false;
+    }
+  };
+  const darPorUsada = (clave) => {
+    try {
+      sessionStorage.setItem(clave, '1');
+    } catch {
+      /* igual que arriba */
+    }
+  };
+
+  let pistaGesto = !yaUsada(PISTA_BARRA);
+  let pistaScroll = !yaUsada(PISTA_SCROLL);
+
+  const usarPistaBarra = () => {
+    if (!pistaGesto) return;
+    pistaGesto = false;
+    darPorUsada(PISTA_BARRA);
+  };
+  const usarPistaScroll = () => {
+    if (!pistaScroll) return;
+    pistaScroll = false;
+    darPorUsada(PISTA_SCROLL);
+  };
 
   const mostrarControles = () => {
     controlesVisibles = true;
@@ -344,7 +391,7 @@
     // El `1.4` descarta la diagonal de un scroll hecho con el pulgar, que
     // siempre se va un poco de lado.
     if (Math.abs(dx) < DESLIZAMIENTO_MINIMO || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-    pistaGesto = false;
+    usarPistaBarra();
     if (controlesVisibles) {
       clearTimeout(ocultarTimer);
       panelAbierto = '';
@@ -439,6 +486,15 @@
     <p class="pista-gesto">{$_('app.projection.swipe_hint')}</p>
   {/if}
 
+  <!-- Que se avanza subiendo el dedo tampoco se adivina. La flecha va a la
+       derecha y a media altura, pero BAJADA: justo ahí está el botón de
+       capítulo siguiente, y encima de él sería una flecha más en el mismo
+       sitio en vez de una pista. Apunta hacia arriba porque ése es el gesto —
+       «un verset pe tot ecranul și degetul în sus». -->
+  {#if pistaScroll}
+    <span class="pista-scroll" aria-hidden="true"><Icon name="chevron-up" /></span>
+  {/if}
+
   <!-- Las flechas de capítulo, sólo cuando se está recorriendo uno: sobre una
        lista de resultados «el capítulo siguiente» no significa nada. -->
   {#if recorriendo}
@@ -469,6 +525,7 @@
     ambiente={$ttsAmbient}
     volumenMusica={$musicVolume}
     etiquetaSalir={$_('app.scroll.exit')}
+    pistaDeslizar={pistaGesto}
     onPanel={alternarPanel}
     onAmbiente={elegirAmbiente}
     onVolumenMusica={fijarVolumenMusica}
@@ -504,6 +561,49 @@
     // Va sobre la zona por la que se desliza: sin esto se tragaría el gesto
     // que la explica.
     pointer-events: none;
+  }
+
+  /* La flecha de «sube el dedo».
+     A media altura del lateral derecho y 4,5 rem más abajo, que es lo que la
+     aparta del botón de capítulo siguiente: medido, ese botón ocupa de 428 a
+     472 px en una pantalla de 900, exactamente el centro.
+     Latido suave con una subida de 6 px: la mancha de opacidad dice «mírame» y
+     el recorrido dice hacia dónde. Nunca recibe clics — se pinta sobre la zona
+     por la que se desliza, que es lo que la trampa de las mitades táctiles de
+     la proyección ya enseñó. */
+  .pista-scroll {
+    position: absolute;
+    right: 1.55rem;
+    top: 50%;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    color: #f2f4f7;
+    pointer-events: none;
+    --icon-size: 1.6rem;
+    animation: pista-scroll 2.8s ease-in-out infinite;
+  }
+
+  // El centrado vertical va dentro de los fotogramas, no en una declaración
+  // aparte: la animación pisa `transform` y la flecha se iría de sitio.
+  @keyframes pista-scroll {
+    0%,
+    100% {
+      opacity: 0.24;
+      transform: translateY(calc(-50% + 4.5rem));
+    }
+    50% {
+      opacity: 0.56;
+      transform: translateY(calc(-50% + 4.5rem - 6px));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pista-scroll {
+      transform: translateY(calc(-50% + 4.5rem));
+      opacity: 0.42;
+      animation: none;
+    }
   }
 
   // Flechas de capítulo, a los lados y a media altura: el pulgar llega sin

@@ -67,6 +67,14 @@
    * era sencillamente falso — lo leía en voz alta cualquier lector de pantalla.
    */
   export let etiquetaSalir = '';
+  /**
+   * Las flechas de los dos extremos, que dicen que la barra se va deslizando.
+   *
+   * Van sueltas del flujo (`position: absolute`), así que no le roban ni un
+   * píxel de ancho: la barra ya va justa en un móvil estrecho y una pista no
+   * puede ser lo que la parta en dos renglones.
+   */
+  export let pistaDeslizar = false;
 
   export let onPanel = () => {};
   export let onSalir = () => {};
@@ -280,6 +288,13 @@
   on:mouseenter={onEntrar}
   on:mouseleave={onSalirDeControles}
 >
+  <!-- Decorativas y `aria-hidden`: lo que enseñan es un gesto táctil, y para
+       quien navega con teclado o lector de pantalla no significan nada —ahí la
+       barra no se esconde sola—. El texto de la pista ya lo dice en palabras. -->
+  {#if pistaDeslizar}
+    <span class="pista-lado pista-lado--izq" aria-hidden="true"><Icon name="arrow-left" /></span>
+    <span class="pista-lado pista-lado--der" aria-hidden="true"><Icon name="arrow-right" /></span>
+  {/if}
   <button type="button" on:click={onSalir} title={textoSalir} aria-label={textoSalir}>
     <Icon name="close" />
   </button>
@@ -508,6 +523,66 @@
       width: clamp(2.2rem, 10.5vw, 2.75rem);
       height: clamp(2.2rem, 10.5vw, 2.75rem);
       --icon-size: clamp(1rem, 4.4vw, 1.2rem);
+    }
+  }
+
+  /* Las flechas que dicen «esto se desliza y se esconde».
+     Fuera del flujo para no ensanchar la barra, sin recibir clics —van sobre el
+     borde curvo, justo por fuera del primer y del último botón— y a media
+     altura. El latido es muy suave a propósito: tiene que verse sin tirar de la
+     mirada mientras se lee, y desaparece en cuanto se usa el gesto. */
+  .pista-lado {
+    position: absolute;
+    top: 50%;
+    display: grid;
+    place-items: center;
+    color: #f2f4f7;
+    pointer-events: none;
+    --icon-size: 0.8rem;
+  }
+
+  .pista-lado--izq {
+    left: 0.15rem;
+    animation: pista-lado-izq 2.8s ease-in-out infinite;
+  }
+
+  .pista-lado--der {
+    right: 0.15rem;
+    animation: pista-lado-der 2.8s ease-in-out infinite;
+  }
+
+  // El `translateY(-50%)` del centrado va DENTRO de los fotogramas: separado en
+  // su propia declaración, la animación lo pisaría y las flechas se irían a la
+  // esquina. Es la misma lección del `translateX(-50%)` de la barra en móvil.
+  @keyframes pista-lado-izq {
+    0%,
+    100% {
+      opacity: 0.26;
+      transform: translate(0, -50%);
+    }
+    50% {
+      opacity: 0.58;
+      transform: translate(-3px, -50%);
+    }
+  }
+
+  @keyframes pista-lado-der {
+    0%,
+    100% {
+      opacity: 0.26;
+      transform: translate(0, -50%);
+    }
+    50% {
+      opacity: 0.58;
+      transform: translate(3px, -50%);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pista-lado {
+      transform: translateY(-50%);
+      opacity: 0.45;
+      animation: none;
     }
   }
 
