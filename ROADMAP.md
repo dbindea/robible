@@ -1,7 +1,8 @@
 # RoBible — Roadmap
 
 > Documento vivo. Actualizado en cada milestone.
-> Última actualización: **17 sep 2026** — se cierra la tanda de desarrollo. Ver [Estado al cerrar el desarrollo](#estado-al-cerrar-el-desarrollo-17-sep-2026), que es la sección por la que hay que empezar al retomar.
+> Última actualización: **16 dic 2026** — música nueva y la Biblia a scroll. Ver [Historial de cambios recientes](#historial-de-cambios-recientes).
+> El modo de trabajo sigue siendo el de [Estado al cerrar el desarrollo](#estado-al-cerrar-el-desarrollo-17-sep-2026) (17 sep 2026): **se corrigen síntomas reales, no se empiezan funciones nuevas**. Esa sección es por la que hay que empezar.
 
 > Documentación de referencia: [CLAUDE.md](CLAUDE.md) · [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · [docs/OPERACIONES.md](docs/OPERACIONES.md)
 > Deuda técnica detectada: [docs/AUDITORIA-2026-09-04.md](docs/AUDITORIA-2026-09-04.md)
@@ -16,7 +17,7 @@ RoBible es una app web (PWA) de la Biblia con soporte offline, auth multi-device
 - Frontend: Svelte 5 (sintaxis legacy, no runes) + Vite 8, SCSS themeable (light/dark)
 - Data: JSON estáticos en `/public/data/{vdc,rvl,es_rv1909,es_vbl,es_pdt,en_kjv,zh_cuv}/bible.{map,json}` — entre 1 y 4,3 MB por Biblia
 - i18n: propio, sin librería. JSON en `/public/lang/{ro,es,en,zh}.json`
-- PWA: manifest + service worker (cache-first, versiones) — hoy `robible-v32`
+- PWA: manifest + service worker (cache-first, versiones) — hoy `robible-v44`
 - Rutas: path-based custom (parsea `window.location.pathname`)
 - Backend: Cloudflare Workers (`robible-api`) + D1 (`robible-db`), router Hono
 - Auth: PBKDF2 + HMAC tokens persistidos en D1 (revocables), TTL 30 días
@@ -319,7 +320,7 @@ Por orden de probabilidad de dar guerra:
 - **El Modo Proyección en una iglesia de verdad.** Es lo más nuevo y lo menos rodado, y depende de cosas que no se pueden simular en un portátil: dónde coloca el sistema operativo la segunda pantalla, si el bloqueador de emergentes deja abrir la ventana, y si el mando de presentación emite las teclas que se esperan. El guion completo —arrastrar al proyector, F11, interrumpir con Escape para meter una canción de otro programa y volver— funciona en pruebas.
 - **Entrega de un push a un dispositivo.** La firma VAPID está verificada contra su propia clave pública y el cron desplegado, pero **nadie ha recibido todavía una notificación**. Se confirma suscribiéndose desde el móvil y esperando a la hora elegida. En iOS hace falta tener la PWA instalada (16.4+).
 - **Las tres versiones nuevas en español** (`es_rv1909`, `es_vbl`, `es_pdt`): los datos están validados contra los 66 libros y la versificación medida, pero nadie ha leído un capítulo entero en ellas.
-- **El aviso de actualización de la PWA.** El service worker va por `robible-v32`; quien la tenga instalada verá el aviso y tiene que aceptarlo. Purgar Cloudflare no cambia nada, porque responde el service worker.
+- **El aviso de actualización de la PWA.** El service worker va por `robible-v44`; quien la tenga instalada verá el aviso y tiene que aceptarlo. Purgar Cloudflare no cambia nada, porque responde el service worker.
 
 ### Bloqueado por falta de datos, no por trabajo
 
@@ -950,7 +951,7 @@ editor tipo Word, ni roles más allá de Utilizator/Predicator.
 - `node workers/robible-api/dev-server.js` — emulador backend
 
 ### Service Worker
-- Cache version: **`robible-v42`** (a bumpar a mano en `public/sw.js` con cada release)
+- Cache version: **`robible-v44`** (a bumpar a mano en `public/sw.js`, y sólo cuando cambie algo de `public/`: el bundle ya va con hash en el nombre)
 - `public/sw.js` es la **única** fuente de verdad de la versión de cache (la constante duplicada de `config.js` se eliminó el 2026-09-04)
 - Pre-cachea: ambas Biblias, todos los assets, lang files
 - Network-first para navegación · cache-first para assets y data · network-first con tope de 1,5 s y respaldo de cache para `/lang/`
@@ -958,6 +959,34 @@ editor tipo Word, ni roles más allá de Utilizator/Predicator.
 ---
 
 ## Historial de cambios recientes
+
+**2026-12-16 — Música nueva, y la Biblia a scroll se asienta**
+
+Tres tandas salidas de usarlo **leyendo**, no predicando. Es la primera vez que
+las peticiones vienen de `/scroll` y no del atril.
+
+- **Dos pistas de música nuevas** (`rugaciune`, `liniste`), preparadas de los ficheros que mandó: recortadas a 4:48 y 5:20, al **nivel de la casa (−26,8 LUFS)** y con el bucle cerrado con un fundido cruzado de potencia constante, no con un corte. Lo caro no es cortar, es *dónde*: el punto se mide barriendo inicio y duración contra el parecido final↔principio. Comprobado en Chrome que el navegador recorta el relleno del MP3 (288,750000 s y 320,000000 s exactos). `ebraica` sigue sintetizada a propósito, que es el modo frigio dominante y ninguna pista ambiental lo es. Trampa 12
+- **La Biblia a scroll también suena**: comparte ambiente y volumen con la pantalla de lectura, y lo para en `onDestroy` — el servicio es un módulo y sobrevive a la navegación
+- **La botonera de `/scroll` deja de pagar la estrechez de la consola de proyección**: 43 px en vez de 35, etiquetas propias para `−` y `+` (las dos decían lo mismo), «salir» que no afirma «salir de la proyección» donde no se proyecta, y el porcentaje que se enseña pero **no se escribe** — abría el teclado numérico encima del versículo. Trampa 86
+- **Dos pistas de gesto**, semitransparentes y con latido suave: flechas en los extremos de la barra (deslizar de lado para esconderla) y una en el lateral derecho (subir el dedo para avanzar). Cada una se apaga con **su** gesto, no con el primero que llegue, y se recuerda en `sessionStorage`. Trampa 101
+- **Fuera el eje horizontal de `/scroll`**: los dos botones `‹ ›` de capítulo se comían las esquinas donde descansa el pulgar, justo encima del texto. Consecuencia aceptada: para retroceder se sale y se vuelve a entrar, porque el carrete sólo añade hacia delante. Trampa 101
+- 619 tests, `CACHE_NAME` a `robible-v44`
+- **Pendiente del propietario: el autor, el origen y la licencia de las dos pistas.** Los ficheros no traen ningún dato de autoría y los MP3 **se redistribuyen** dentro de la PWA instalada. Marcado como ⚠️ en `public/assets/audio/CREDITS.md`
+
+**2026-11-27/12-15 — La cartilla y el folio, rehechos desde el papel impreso**
+
+Siete tandas, todas del mismo sitio: imprimir la schiță, llevarla al atril y
+volver con una lista. **Ninguna se habría encontrado leyendo el código** — el
+estimador de alturas y las reglas de resumen sólo se ven en el PDF compuesto.
+
+- **La cartilla llena el papel: encoge y además crece.** El objetivo de caras lo decide el sermón por palabras (≤1.000 → 2, ≤3.000 → 4, más → 6); primero se busca la letra más grande que cabe y luego el aire más holgado que siga cabiendo. Antes sólo sabía bajar desde 15 pt, así que una cartilla corta dejaba el hueco en blanco del final. Trampa 103
+- **El estimador de alturas, calibrado contra el PDF de verdad** (`PdfPrinter` en Node, cara a cara con `height: 'auto'`). Venía de la tipografía anterior y desperdiciaba **un quinto de cada cara**; hoy las llena al 88-96 %. La negrita es un 6,9 % más ancha que la redonda y eso ahora cuenta: desde que casi toda línea lleva énfasis, tres líneas calculadas en un renglón se imprimían en dos y pdfmake derramaba el final en una página de más. Trampa 103
+- **El resumen de la cartilla dejó de perder el sentido, leyendo las predicaciones de producción.** Seis reglas sacadas de 280 frases reales, no de un fixture inventado: las palabras pequeñas se imprimen aunque no cuenten, una línea no termina en preposición, «no X *sino* Y» se trata como una marca (es el 18,6 % de las frases y era la peor servida), las mayúsculas y el entrecomillado cuentan como énfasis, el rasero de «secundaria» se topa en renglón y medio —sin tope se tiraba el 37,5 %, y 23 de las 28 frases de un punto publicado— y nada baja de tres cuartos de renglón. Trampa 69
+- **El folio adelgaza de 11 páginas a 9** sin encoger la letra: margen de 52 a 36 pt, interlineado de 1,45 a 1,38 y las citas en una sola línea. Trampa 72
+- **Se corrige desde el documento, con el clic derecho**, y el editor sustituye al bloque en su sitio. La primera versión fue una franja fija abajo y duró un día: «me hace cambiar la vista de la sección al textarea, volver a buscarlo y cambiarlo». Trampa 67
+- **Un solo sistema de avisos** para toda la aplicación, en lugar de ocho copias del mismo patrón. El problema no era la duplicación: era que un aviso dentro del flujo de la página se escribía trescientos píxeles más abajo y nadie lo leía. Trampa 19bis
+- **`Ctrl+B`/`Ctrl+N` marcan en negrita**, enlace privado para releer la predicación en el móvil, y la escala del Modo Amvon baja dos pasos («me salen demasiado grandes»). Trampas 30 y 67
+- 619 tests. **Sin bump del service worker**: nada de esto toca `public/`, y el bundle ya va con hash en el nombre
 
 **2026-11-17 — Entrar con el correo, cambiar el nombre de usuario y recuperación automática (schema 17)**
 
