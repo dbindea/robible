@@ -2,7 +2,7 @@
   import Icon from '../../components/Icon.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { _ } from '../../services/i18n.service';
-  import { createReferenceSearchForm, filter, selectedBibleVersion } from '../../store/stores';
+  import { ambitoDeBusqueda, createReferenceSearchForm, filter, selectedBibleVersion } from '../../store/stores';
   import { searchesStore } from '../../store/searchesStore';
   import { searchReferences, formatChapterVerse } from '../../services/referenceSearch.service';
   import { get } from 'svelte/store';
@@ -37,6 +37,19 @@
     book: [],
     chapter: [],
   };
+
+  // ── ¿El libro lo eligió el usuario, o viene de estar leyéndolo? ───────────
+  //
+  // `searchForm.book` llega de dos sitios que significan cosas distintas: del
+  // cajón de libros (un ámbito elegido) y de `Result.svelte`, que escribe en el
+  // store el libro del capítulo que se está leyendo. Para una búsqueda por
+  // texto sólo vale lo primero; el porqué, con las cifras, en
+  // `createTextSearchForm` (store/stores.js).
+  //
+  // Es una bandera del panel y no un campo del formulario a propósito: el
+  // formulario se guarda en `localStorage` y viaja al servidor en las búsquedas
+  // recientes, y «cómo llegó aquí este libro» no es parte de la búsqueda.
+  let ambitoElegido = false;
 
   // ── Reference search state ────────────────────────────────────────────
   let referenceMatches = [];
@@ -95,6 +108,11 @@
     const tipoFinal = cambioAutomatico ? modoAntesDelCambio || 'smart' : searchForm.searchType;
     cambioAutomatico = false;
     textoRechazado = null;
+    // El libro del destino NO es un ámbito elegido. Era la causa que el aviso de
+    // «0 rezultate în …» describe desde el principio: buscabas «Ioan 3» por
+    // referencia, escribías luego una palabra y la búsqueda se quedaba dentro de
+    // Ioan sin que nada lo hubiera pedido.
+    ambitoElegido = false;
     searchForm = createReferenceSearchForm(searchForm, destino, tipoFinal);
     if (searchTextInput) searchTextInput.value = '';
     filter.set({ ...searchForm });
@@ -168,9 +186,14 @@
         book: Array.isArray(enElStore.book) ? [...enElStore.book] : [],
         chapter: Array.isArray(enElStore.chapter) ? [...enElStore.chapter] : [],
       };
+      // Refrescar el libro desde el store es traerse la LECTURA, no un ámbito:
+      // por eso vuelve a pasar por `ambitoDeBusqueda`. Sin esto, cambiar de modo
+      // con texto escrito acotaba la búsqueda al capítulo que se estaba leyendo.
+      const textoPublicado = searchForm.searchType === 'reference' ? null : searchForm.searchText;
       filter.set({
         ...searchForm,
-        searchText: searchForm.searchType === 'reference' ? null : searchForm.searchText,
+        searchText: textoPublicado,
+        book: ambitoDeBusqueda({ ...searchForm, searchText: textoPublicado }, ambitoElegido),
       });
     }
 
@@ -250,7 +273,13 @@
     searchForm = { ...$filter };
     searchFormInit = true;
   }
-  $: selectedBook = Array.isArray(searchForm.book) ? searchForm.book[0] : null;
+  // El libro que se ENSEÑA como ámbito es el elegido, no el que se está
+  // leyendo: si no, el botón decía «Ioan» por haber entrado a Ioan y el usuario
+  // creía estar acotando algo que no había pedido. De paso, el aviso de «0
+  // resultados en …» deja de salir cuando no hay ningún ámbito de verdad.
+  // Se comparan las variables directamente, sin envolverlas en un helper, que
+  // es lo único que el compilador sabe ver (trampa 23).
+  $: selectedBook = ambitoElegido && Array.isArray(searchForm.book) ? (searchForm.book[0] ?? null) : null;
   $: selectedBookName =
     selectedBook !== null && selectedBook !== undefined
       ? map[selectedBook]
@@ -288,8 +317,42 @@
       }
     };
     window.addEventListener('robibile:navigate', handleNavigationAway);
+
+    // ── Volver a los resultados: rellenar el campo otra vez ─────────────────
+    //
+    // El panel siembra su `searchForm` de `$filter` UNA sola vez
+    // (`searchFormInit`, a propósito, para que teclear no se sobreescriba) y
+    // encima `handleNavigationAway` acaba de vaciar el `<input>` a mano. Así que
+    // al restaurar la búsqueda desde `Result.svelte` hacen falta las dos cosas,
+    // o los resultados vuelven con el buscador en blanco y la siguiente tecla
+    // borra la búsqueda recién restaurada.
+    //
+    // Un listener y no una dependencia reactiva de `$filter`: reaccionar al
+    // store es justo lo que `searchFormInit` existe para evitar.
+    const restaurarBusqueda = (e) => {
+      const form = e?.detail;
+      if (!form?.searchText) return;
+      cancelarFiltroPendiente();
+      cambioAutomatico = false;
+      textoRechazado = null;
+      // El ámbito guardado en el billete es el que produjo esos resultados, así
+      // que al volver vuelve a valer tal cual (ver `ambitoDeBusqueda`).
+      ambitoElegido = Array.isArray(form.book) && form.book.length > 0;
+      searchForm = {
+        ...searchForm,
+        searchText: form.searchText,
+        searchType: form.searchType || 'smart',
+        testament: form.testament || 'all',
+        book: Array.isArray(form.book) ? [...form.book] : [],
+        chapter: Array.isArray(form.chapter) ? [...form.chapter] : [],
+      };
+      if (searchTextInput) searchTextInput.value = form.searchText;
+    };
+    window.addEventListener('robible:restaurar-busqueda', restaurarBusqueda);
+
     return () => {
       window.removeEventListener('robibile:navigate', handleNavigationAway);
+      window.removeEventListener('robible:restaurar-busqueda', restaurarBusqueda);
     };
   });
 
@@ -297,10 +360,13 @@
     // Cualquier actualización inmediata gana a la que estuviera esperando: sin
     // esto, borrar con el aspa y ver cómo el texto vuelve solo 150 ms después.
     cancelarFiltroPendiente();
+    // El ámbito de una búsqueda por texto sólo vale si lo eligió el usuario
+    // (ver `ambitoDeBusqueda`). Sin texto, `book` es el capítulo que se está
+    // leyendo y se publica tal cual, como siempre.
     const nextForm = {
       ...form,
       chapter: [],
-      book: Array.isArray(form.book) ? form.book : [form.book],
+      book: ambitoDeBusqueda(form, ambitoElegido),
     };
     searchForm = nextForm;
     filter.set(nextForm);
@@ -476,6 +542,7 @@
   const resetForm = () => {
     cambioAutomatico = false;
     textoRechazado = null;
+    ambitoElegido = false;
     searchForm = {
       searchText: null,
       searchType: 'smart',
@@ -488,6 +555,9 @@
 
   const selectBook = (bookId) => {
     cancelarFiltroPendiente();
+    // Aquí es donde el ámbito se elige de verdad: es el único sitio, junto con
+    // una búsqueda guardada que ya lo traía, del que `ambitoElegido` sale true.
+    ambitoElegido = true;
     searchForm = {
       ...searchForm,
       testament: 'all',
@@ -498,6 +568,7 @@
   };
 
   const cleanBook = () => {
+    ambitoElegido = false;
     searchForm.book = [];
     searchForm.chapter = [];
     updateFilter(searchForm);
@@ -580,6 +651,12 @@
     }
     // Busqueda normal: restaurar el form. El tipo guardado puede ser de los
     // viejos (`match`, `every`, `some`): todos son hoy el mismo modo.
+    //
+    // El ámbito guardado SÍ lo eligió el usuario en su día —se guarda al
+    // terminar de escribir, con el libro que tuviera puesto—, así que al
+    // restaurarlo vuelve a valer. Si la búsqueda se guardó sin libro, el ámbito
+    // vuelve a ser toda la Biblia.
+    ambitoElegido = Array.isArray(s.books) && s.books.length > 0;
     searchForm = {
       ...searchForm,
       searchText: s.searchText,
@@ -644,6 +721,7 @@
    * filtro ni entender que lo tenía puesto.
    */
   const buscarEnTodaLaBiblia = () => {
+    ambitoElegido = false;
     updateFilter({ ...searchForm, testament: 'all', book: [], chapter: [] });
   };
 

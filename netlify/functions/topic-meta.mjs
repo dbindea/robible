@@ -87,11 +87,30 @@ function buildHtml({ topic, canonicalUrl, redirectPath, verseCount }) {
 </html>`;
 }
 
+// Sin cabecera de caché, Netlify sirve estas respuestas con `no-cache` y cada
+// visita es una invocación: medido en producción, `/tema/<lo-que-sea>` devolvía
+// 302 con `cache-control: no-cache` y Cloudflare no guardaba nada.
+//
+// El TTL del 302 es CORTO a propósito, y los cinco minutos no son un número
+// redondo: es «este tema no existe» lo que se está congelando, y una hora
+// dejaría invisible durante una hora un tema que el usuario acaba de publicar.
+// El 404 sí puede ir largo: un slug inválido no se vuelve válido.
+const CACHE_404 = {
+  'Cache-Control': 'public, max-age=3600, s-maxage=604800',
+  'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=604800',
+  'Content-Type': 'text/plain; charset=utf-8',
+};
+
+const CACHE_302 = {
+  'Cache-Control': 'public, max-age=60, s-maxage=300',
+  'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=300',
+};
+
 export async function handler(event) {
   const slug = getSlug(event);
 
   if (!isValidSlug(slug)) {
-    return { statusCode: 404, body: 'Topic not found' };
+    return { statusCode: 404, headers: CACHE_404, body: 'Topic not found' };
   }
 
   try {
@@ -102,7 +121,7 @@ export async function handler(event) {
       // enseña su propio mensaje de "este tema no existe".
       return {
         statusCode: 302,
-        headers: { Location: `/tema/${encodeURIComponent(slug)}?app=1` },
+        headers: { ...CACHE_302, Location: `/tema/${encodeURIComponent(slug)}?app=1` },
         body: '',
       };
     }
@@ -111,7 +130,7 @@ export async function handler(event) {
     const topic = data?.topic;
 
     if (!topic?.name) {
-      return { statusCode: 404, body: 'Topic not found' };
+      return { statusCode: 404, headers: CACHE_404, body: 'Topic not found' };
     }
 
     const canonicalUrl = `${SITE_URL}/tema/${encodeURIComponent(slug)}`;
@@ -121,6 +140,7 @@ export async function handler(event) {
       headers: {
         // Corto: el usuario puede añadir versículos al tema o despublicarlo.
         'Cache-Control': 'public, max-age=300',
+        'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=300',
         'Content-Type': 'text/html; charset=utf-8',
       },
       body: buildHtml({
@@ -134,9 +154,12 @@ export async function handler(event) {
     console.error('topic-meta:', error);
     // Si el worker no responde, mejor mandar al usuario a la SPA que darle un
     // 500: allí verá el mensaje de error correcto.
+    // Sin caché: si el worker no responde es un fallo transitorio, y guardar la
+    // redirección de cortesía dejaría la página sin sus etiquetas OG durante
+    // minutos después de que el worker vuelva.
     return {
       statusCode: 302,
-      headers: { Location: `/tema/${encodeURIComponent(slug)}?app=1` },
+      headers: { 'Cache-Control': 'no-store', Location: `/tema/${encodeURIComponent(slug)}?app=1` },
       body: '',
     };
   }

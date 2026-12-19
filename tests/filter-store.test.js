@@ -25,7 +25,7 @@ globalThis.localStorage ??= {
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { get } from 'svelte/store';
-import { createReferenceSearchForm, filter } from '../src/store/stores.js';
+import { ambitoDeBusqueda, createReferenceSearchForm, filter } from '../src/store/stores.js';
 
 test('set() no guarda el objeto que recibe, sino una copia', () => {
   const mio = { searchText: null, searchType: 'reference', testament: 'all', book: [42], chapter: [2] };
@@ -146,4 +146,49 @@ test('update() también copia', () => {
   // El objeto que recibió el callback no debe seguir enganchado al store.
   entregado.searchText = 'otra cosa';
   assert.equal(get(filter).searchText, 'algo');
+});
+
+// ── El ámbito de una búsqueda por texto ──────────────────────────────────────
+//
+// `book` hace dos oficios: sin texto es el capítulo que se está LEYENDO —y
+// `getFilterResult` devuelve justo ese capítulo— y con texto es el ÁMBITO de la
+// búsqueda. Mientras nadie buscaba nada daba igual; al escribir una palabra, no.
+//
+// Medido contra la VDC el 19 dic 2026, con el libro pegado por venir leyéndolo:
+// `pastorul` devolvía 3 de 22, `Dumnezeu` 205 de 3.963 y `Alfa si Omega` CERO de
+// 4. Y no hay síntoma ninguno: el aviso de «caută în toată Biblia» sólo salta
+// con cero resultados (trampa 93), así que los 205 pasan por una búsqueda normal.
+
+test('con texto, un libro que no eligió el usuario no acota la búsqueda', () => {
+  const form = { searchText: 'Dumnezeu', searchType: 'smart', testament: 'all', book: [42], chapter: [] };
+  assert.deepEqual(ambitoDeBusqueda(form, false), [], 'venir leyendo Ioan no es elegir Ioan');
+});
+
+test('con texto, un libro elegido a mano sí acota la búsqueda', () => {
+  const form = { searchText: 'Dumnezeu', searchType: 'smart', testament: 'all', book: [42], chapter: [] };
+  assert.deepEqual(ambitoDeBusqueda(form, true), [42], 'el cajón de libros tiene que seguir funcionando');
+});
+
+test('sin texto, `book` es la lectura y se respeta siempre', () => {
+  // Éste es el caso que NO se puede tocar: sin texto, `getFilterResult` usa
+  // `book[0]` y `chapter[0]` para devolver el capítulo que se está leyendo.
+  // Vaciarlo aquí mandaría al lector a Geneza 1 cada vez.
+  const leyendo = { searchText: null, searchType: 'smart', testament: 'all', book: [42], chapter: [2] };
+  assert.deepEqual(ambitoDeBusqueda(leyendo, false), [42], 'sin texto no hay ámbito que decidir');
+  assert.deepEqual(ambitoDeBusqueda(leyendo, true), [42]);
+});
+
+test('un `book` suelto o ausente no revienta', () => {
+  assert.deepEqual(ambitoDeBusqueda({ searchText: 'har', book: 5 }, true), [5], 'un número suelto se envuelve');
+  assert.deepEqual(ambitoDeBusqueda({ searchText: 'har' }, true), []);
+  assert.deepEqual(ambitoDeBusqueda({ searchText: 'har', book: null }, false), []);
+  assert.deepEqual(ambitoDeBusqueda(undefined, false), []);
+});
+
+test('el testamento no es cosa de esto y nunca se toca', () => {
+  // `ambitoDeBusqueda` sólo decide libros. El ámbito por testamento es una
+  // elección explícita del panel y vive en `testament`, que no pasa por aquí.
+  const form = { searchText: 'Dumnezeu', testament: 'nt', book: [42] };
+  assert.deepEqual(ambitoDeBusqueda(form, false), []);
+  assert.equal(form.testament, 'nt', 'no se muta el formulario que se recibe');
 });

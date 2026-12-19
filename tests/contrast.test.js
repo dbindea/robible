@@ -84,6 +84,11 @@ const PARES = [
   // Títulos y énfasis.
   ['--color-ink-strong', '--color-page', 4.5, 'títulos sobre la página'],
   ['--color-ink-strong', '--color-surface', 4.5, 'títulos sobre tarjeta'],
+  // La tarjeta elevada es el fondo del HOVER de varios botones —el de «volver a
+  // resultados», sin ir más lejos—, y el estado de reposo estaba medido pero el
+  // de hover no. Un par que no está en esta lista no está vigilado: es
+  // exactamente lo que dejó sin medir el texto sobre las veladuras de acento.
+  ['--color-ink-strong', '--color-surface-raised', 4.5, 'títulos sobre tarjeta elevada'],
 
   // Texto secundario: es el que más se descuida y el que más se usa.
   ['--color-ink-soft', '--color-page', 4.5, 'texto secundario sobre la página'],
@@ -93,6 +98,7 @@ const PARES = [
   // Acento como texto: enlaces, referencias, títulos de grupo.
   ['--color-accent-ink', '--color-surface', 4.5, 'acento como texto sobre tarjeta'],
   ['--color-accent-ink', '--color-page', 4.5, 'acento como texto sobre la página'],
+  ['--color-accent-ink', '--color-surface-raised', 4.5, 'acento como texto sobre tarjeta elevada'],
   ['--color-link', '--color-page', 4.5, 'enlaces sobre la página'],
   ['--color-link', '--color-surface', 4.5, 'enlaces sobre tarjeta'],
 
@@ -115,6 +121,7 @@ const PARES = [
   // pero por debajo el color deja de significar nada.
   ['--color-accent', '--color-surface', 3, 'borde e icono de acento sobre tarjeta'],
   ['--color-accent', '--color-page', 3, 'borde e icono de acento sobre la página'],
+  ['--color-accent', '--color-surface-raised', 3, 'borde e icono de acento sobre tarjeta elevada'],
   ['--color-success', '--color-surface', 3, 'verde de lectura sobre tarjeta'],
   ['--color-marked-favorite', '--color-surface', 3, 'ámbar de favorito sobre tarjeta'],
   ['--color-marked-note', '--color-surface', 3, 'verde de nota sobre tarjeta'],

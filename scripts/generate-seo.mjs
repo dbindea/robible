@@ -3,12 +3,32 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BIBLE_VERSIONS } from '../src/config/bible-versions.js';
 import { buildBiblePath } from '../src/services/bible-route.service.js';
-import { GOLDEN_VERSES, MAXIMO_INDEXABLES } from '../src/config/golden-verses.js';
+import { GOLDEN_VERSES, MAXIMO_INDEXABLES, crearIndice, esIndexable } from '../src/config/golden-verses.js';
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const DATA_DIR = path.join(ROOT_DIR, 'public', 'data');
 const TODAY = new Date().toISOString().slice(0, 10);
+
+// ── Cuándo cambió de verdad el texto bíblico ────────────────────────────────
+//
+// Hasta el 19 dic 2026 los 5.444 `lastmod` de libros, capítulos y versículos
+// llevaban la fecha del BUILD. O sea que cada despliegue le decía a Google «han
+// cambiado las 5.444 páginas» — ocho veces sólo en diciembre— y compraba un
+// rastreo completo que nadie necesitaba: el texto de un capítulo bíblico no ha
+// cambiado desde que se importó la versión. Eso alimentaba justo el problema
+// que agotó la cuota de funciones, porque cada repaso vuelve a pedir las 424
+// URLs de versículo, que las sirve `verse-meta`.
+//
+// Es una constante y no la fecha de modificación del fichero a propósito: el
+// `mtime` depende de cuándo se clonó el repositorio, así que daría un valor
+// distinto en cada máquina y en cada despliegue — exactamente el problema que
+// se viene a quitar.
+//
+// SÚBELA sólo cuando cambie el texto de verdad: al añadir una versión, al
+// corregir una importación o si `build-bible-data.mjs` regenera los JSON.
+const BIBLIA_LASTMOD = '2026-09-16';
+
 const SITE_URL = 'https://robible.com';
 const DEFAULT_IMAGE = `${SITE_URL}/assets/img/logo.png`;
 
@@ -280,20 +300,48 @@ function getBookContent(versionData, book) {
   </article>`;
 }
 
+// ── Qué versículos llevan enlace propio en la página de capítulo ────────────
+//
+// Esto es lo que agotó la cuota de funciones de Netlify en diciembre de 2026.
+// Cada una de las 4.756 páginas de capítulo emitía un `<a href>` por versículo,
+// o sea **124.400 URLs de función anunciadas** a cualquiera que recorra el
+// sitio. Y la ruta `/biblia/<v>/<libro>/<cap>/<versículo>` la sirve
+// `verse-meta`: un solo recorrido completo son 124.400 invocaciones, el 99,5 %
+// del tope mensual del plan.
+//
+// El `Disallow: /biblia/*/*/*/*` del robots.txt no basta porque hay quien lo
+// ignora: medido el 19 dic 2026 contra producción, AhrefsBot, SemrushBot,
+// DataForSeoBot y hasta `python-requests` recibían 200 en esas URLs.
+//
+// Así que el enlace se emite SÓLO para los versículos que de verdad se indexan,
+// que son los mismos que reciben su línea `Allow:` en el robots.txt y su
+// entrada en `verses.xml` — 106 referencias × 4 versiones = 424 anclas. Los
+// otros 123.982 conservan su `id="v<n>"`, que es el ancla del scroll y lo único
+// que la aplicación necesita, y su número deja de ser un enlace.
+//
+// El índice sale de `GOLDEN_VERSES`, la MISMA fuente que las líneas `Allow:`
+// más abajo: si se usara `combinarIndexables` entraríamos a enlazar también los
+// versículos del día, que hoy siguen bajo el `Disallow` general —y un enlace a
+// una URL prohibida es exactamente la trampa que esto viene a cerrar.
+const INDICE_ENLAZABLES = crearIndice(GOLDEN_VERSES);
+
 function getChapterContent(versionData, book, chapter) {
   const bookName = versionData.map[book];
   const verses = versionData.bible[book]?.[chapter - 1] || [];
   const verseLinks = verses
-    .map(
-      (text, index) =>
-        `<p id="v${index + 1}"><a href="${buildBiblePath({
-          version: versionData.config.value,
-          map: versionData.map,
-          book,
-          chapter,
-          verse: index + 1,
-        })}">${index + 1}</a>. ${escapeHtml(text)}</p>`,
-    )
+    .map((text, index) => {
+      const verse = index + 1;
+      const numero = esIndexable(INDICE_ENLAZABLES, book, chapter, verse)
+        ? `<a href="${buildBiblePath({
+            version: versionData.config.value,
+            map: versionData.map,
+            book,
+            chapter,
+            verse,
+          })}">${verse}</a>`
+        : `${verse}`;
+      return `<p id="v${verse}">${numero}. ${escapeHtml(text)}</p>`;
+    })
     .join('');
 
   return `<article class="seo-prerender">
@@ -528,7 +576,9 @@ async function escribirVersiculosIndexables(versionDataList) {
       lineas.push(`Allow: ${ruta}`);
       urls.push({
         loc: absoluteUrl(ruta),
-        lastmod: TODAY,
+        // Estas 424 las sirve `verse-meta`: cada repaso que compra un `lastmod`
+        // nuevo son 424 invocaciones de función. Y un versículo no cambia.
+        lastmod: BIBLIA_LASTMOD,
         changefreq: 'monthly',
         priority: '0.6',
         alternates: getAlternates(versionDataList, { book: ref.book, chapter: ref.chapter, verse: ref.verse }),
@@ -607,7 +657,7 @@ async function main() {
           content: getBookContent(versionData, book),
         }),
       );
-      bookUrls.push({ loc: absoluteUrl(bookPath), lastmod: TODAY, priority: '0.8' });
+      bookUrls.push({ loc: absoluteUrl(bookPath), lastmod: BIBLIA_LASTMOD, priority: '0.8' });
 
       const chapters = versionData.bible[book] || [];
 
@@ -654,7 +704,7 @@ async function main() {
             content: getChapterContent(versionData, book, chapter),
           }),
         );
-        chapterUrls.push({ loc: absoluteUrl(chapterPath), lastmod: TODAY, priority: '0.7', alternates: getAlternates(versionDataList, { book, chapter }) });
+        chapterUrls.push({ loc: absoluteUrl(chapterPath), lastmod: BIBLIA_LASTMOD, priority: '0.7', alternates: getAlternates(versionDataList, { book, chapter }) });
 
         // No se generan páginas estáticas por versículo. Antes había una por
         // versículo y versión (~31.000 archivos cada una): hinchaban el build y

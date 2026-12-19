@@ -17,6 +17,7 @@
     parseLegacyVersePath,
   } from '../../services/bible-route.service';
   import { normalizar } from '../../services/search-index.service';
+  import { guardarVuelta, leerVuelta, puedeVolver, vueltaVisible } from '../../services/search-return.service';
   import { _ } from '../../services/i18n.service';
   import { toastExito, toastInfo } from '../../store/toastStore';
   import { applySeoMetadata, buildCurrentBibleSeo, buildVerseSeo } from '../../services/seo.service';
@@ -38,6 +39,10 @@
   export let verMasResultados = () => {};
   /** Cuántos de los resultados salen de ampliar a las palabras sueltas. */
   export let totalAmpliados = 0;
+  /** Cuántos resultados hay desplegados ahora mismo. Lo lleva `Main.svelte`. */
+  export let tope = 0;
+  /** Devuelve la paginación a donde estaba al volver a una búsqueda. */
+  export let restaurarTope = () => {};
 
   let chapterForm = {
     chapter: [],
@@ -792,6 +797,21 @@
   const navigateToVerse = async (item) => {
     const verseId = getVerseId(item);
     const path = getVerseSharePath(item);
+    // ── El billete se emite ANTES de borrar el texto ─────────────────────────
+    //
+    // Este `filter.set` es quien abandona la búsqueda (ver el comentario de
+    // `createReferenceSearchForm` en stores.js: con `searchText` puesto, la
+    // guarda de más arriba se niega a sincronizar libro y capítulo desde la URL
+    // y la pantalla se queda en cero versículos). Así que lo que haya que
+    // recordar hay que recordarlo aquí, con el formulario todavía intacto.
+    const volviendoDeBusqueda = puedeVolver(searchForm);
+    if (volviendoDeBusqueda) {
+      // Se guarda el id del DOM y no `item.key`: la clave de un resultado de
+      // búsqueda va en base 0 y la del id en base 1 —la incoherencia vieja que
+      // avisa `filter.service.js`—, así que `verse-${item.key}` apuntaría al
+      // versículo anterior o a ninguno.
+      guardarVuelta({ form: searchForm, version: $selectedBibleVersion, total: count, tope, clave: verseId, desde: path });
+    }
     setActiveVerseTarget(item);
     filter.set({
       ...searchForm,
@@ -800,12 +820,71 @@
       book: [item.book],
       chapter: [item.chapter - 1],
     });
-    window.history.replaceState(null, '', path);
+    if (volviendoDeBusqueda) {
+      // `pushState` y no `replaceState` SÓLO cuando se viene de una búsqueda.
+      //
+      // Hoy es `replaceState` siempre, y eso tiene dos consecuencias que se
+      // miden: «atrás» no vuelve a los resultados, y además el
+      // `replaceState(null, '', '/')` que `syncCurrentBiblePath` hace mientras
+      // hay búsqueda PISA la entrada del capítulo que se estaba leyendo, así
+      // que «atrás» acaba haciendo una navegación de documento entera.
+      //
+      // Fuera de la búsqueda se queda el `replaceState` de siempre: este mismo
+      // manejador lo usa también la referencia de cada versículo mientras se lee
+      // un capítulo, y allí cada toque apilaría una entrada de historial.
+      //
+      // La marca va en la entrada de la BÚSQUEDA, que es la actual en este
+      // instante, y es lo que distingue un «atrás» de verdad de cualquier otra
+      // navegación a `/` —el enlace «RoBible» de las migas empuja con estado
+      // `null` y por tanto no restaura nada.
+      window.history.replaceState({ robible: 'busqueda' }, '', window.location.pathname);
+      window.history.pushState(null, '', path);
+    } else {
+      window.history.replaceState(null, '', path);
+    }
     // Dispatch para que el listener de currentPath se entere del cambio
     // (replaceState no dispara popstate). Tambien pasamos el path para que
     // el Sidebar pueda limpiar su searchForm al navegar a un versiculo.
     window.dispatchEvent(new CustomEvent('robibile:navigate', { detail: { pathname: path } }));
     await scrollToVerse(verseId);
+  };
+
+  // ── Volver a los resultados ─────────────────────────────────────────────────
+  //
+  // El botón y el «atrás» del navegador acaban los dos aquí. En la PWA instalada
+  // (`display: standalone`) no hay botón atrás en el cromo, pero sí el del
+  // sistema en Android y el gesto de borde en iOS, y los dos disparan `popstate`.
+  const localeDeVersion = (version) => getBibleVersionConfigOrDefault(version).locale;
+
+  // Se relee en cada navegación y en cada cambio de versión, que son los dos
+  // momentos en que el billete puede aparecer o caducar. Se comparan las
+  // variables directamente, sin envolverlas en un helper: es lo único que el
+  // compilador sabe ver (trampa 23).
+  $: billeteVuelta = currentPath || $selectedBibleVersion ? leerVuelta(localeDeVersion, $selectedBibleVersion) : null;
+  $: hayVuelta = vueltaVisible(billeteVuelta, currentPath);
+
+  const restaurarBusqueda = async () => {
+    const billete = leerVuelta(localeDeVersion, $selectedBibleVersion);
+    if (!billete) return;
+
+    // Antes del `filter.set`, para que la guarda que limpia el versículo activo
+    // no se dispare a mitad de la restauración.
+    activeVerseTarget = null;
+    currentVerseSeoItem = null;
+
+    filter.set(billete.form);
+    // El panel toma su foto del formulario UNA sola vez y además se vacía el
+    // campo a mano al navegar a un versículo, así que sin este aviso los
+    // resultados volverían con el buscador en blanco y la siguiente tecla
+    // borraría la búsqueda recién restaurada.
+    window.dispatchEvent(new CustomEvent('robible:restaurar-busqueda', { detail: billete.form }));
+
+    // El tope, después del primer repintado: el reactivo de `Main.svelte` lo
+    // devuelve a 200 en cuanto cambia el formulario.
+    await tick();
+    restaurarTope(billete.tope);
+    await tick();
+    if (billete.clave) await scrollToVerse(billete.clave);
   };
 
   onMount(() => {
@@ -830,6 +909,18 @@
       }, 100);
     };
     window.addEventListener('scroll', handleScroll, { passive: true });
+
+    // «Atrás» desde un versículo abierto en una búsqueda vuelve a los resultados.
+    //
+    // La marca la puso `navigateToVerse` en la entrada de la búsqueda, así que
+    // sólo entra aquí quien de verdad viene de una; cualquier otra navegación a
+    // `/` —el enlace «RoBible» de las migas, por ejemplo— empuja con estado
+    // `null` y pasa de largo.
+    const volverConElHistorial = (evento) => {
+      if (evento?.state?.robible !== 'busqueda') return;
+      restaurarBusqueda();
+    };
+    window.addEventListener('popstate', volverConElHistorial);
 
     const routeTarget = getRouteTargetFromLocation();
 
@@ -859,6 +950,12 @@
     }
 
     isMounted = true;
+
+    // `onDestroy` no alcanza a éste: se declara aquí dentro, así que la única
+    // forma de quitarlo es devolver la limpieza desde el propio `onMount`.
+    return () => {
+      window.removeEventListener('popstate', volverConElHistorial);
+    };
   });
 
   onDestroy(() => {
@@ -970,17 +1067,43 @@
   }
 </script>
 
-{#if !searchForm.searchText && chapterArray.length}
+<!-- La barra pegajosa de arriba. Lleva el «volver a resultados» DENTRO, y no
+     como control flotante aparte, por tres motivos medidos: esta barra ya está
+     fijada arriba y por tanto se ve nada más aterrizar a mitad de capítulo; no
+     suma ninguna capa fija nueva, así que no hay que tocar `--floating-band` ni
+     la reserva del pie (trampa 15); y abajo ya hay tres controles fijos. Las
+     migas de pan no valían: `scrollToVerse` centra el versículo en la pantalla,
+     así que quedan cientos de píxeles por encima justo cuando harían falta.
+     Los dos bloques van en UN solo contenedor pegajoso: dos elementos con
+     `top: 0` se solaparían. -->
+{#if !searchForm.searchText && (hayVuelta || chapterArray.length)}
   <div class="radio-toolbar sticky">
-    <!-- Mismo selector que en la comparación. Antes era una tira horizontal en
-         la que el capítulo que estabas leyendo podía quedar a 5000 px de la
-         izquierda sin que nada te llevara hasta él. -->
-    <ChapterPicker
-      chapters={chapterArray}
-      current={chapterForm.chapter}
-      label={$_('app.result.chapter_form_label')}
-      onSelect={(ch) => { chapterForm.chapter = ch; updateChapterForm(); }}
-    />
+    {#if hayVuelta}
+      <button
+        type="button"
+        class="volver-busqueda"
+        title={$_('app.result.back_to_search.aria', { term: billeteVuelta.form.searchText })}
+        aria-label={$_('app.result.back_to_search.aria', { term: billeteVuelta.form.searchText })}
+        on:click={restaurarBusqueda}
+      >
+        <span class="volver-busqueda__icono" aria-hidden="true"><Icon name="arrow-left" /></span>
+        <span class="volver-busqueda__texto">{$_('app.result.back_to_search.label')}</span>
+        <span class="volver-busqueda__termino"
+          >{$_('app.result.back_to_search.term', { term: billeteVuelta.form.searchText })}</span
+        >
+      </button>
+    {/if}
+    {#if chapterArray.length}
+      <!-- Mismo selector que en la comparación. Antes era una tira horizontal en
+           la que el capítulo que estabas leyendo podía quedar a 5000 px de la
+           izquierda sin que nada te llevara hasta él. -->
+      <ChapterPicker
+        chapters={chapterArray}
+        current={chapterForm.chapter}
+        label={$_('app.result.chapter_form_label')}
+        onSelect={(ch) => { chapterForm.chapter = ch; updateChapterForm(); }}
+      />
+    {/if}
   </div>
 {/if}
 
@@ -2331,6 +2454,80 @@
     z-index: 1;
     box-shadow: var(--box-shadow-up);
     border-radius: 0.25rem;
+  }
+
+  // ── Volver a los resultados de la búsqueda ─────────────────────────────────
+  //
+  // El fondo es `--color-surface` y NO `--wash-accent`, que era lo natural.
+  // Medido con el resolvedor de `tests/contrast.test.js`: sobre la veladura de
+  // acento al 14 %, `--color-accent-ink` da 4,40 en lumină y 4,14 en cald, los
+  // dos por debajo del 4,5 que pide AA — y eso no lo caza ningún test, porque
+  // `PARES` no mide ni un par contra las veladuras. Sobre `--color-surface` los
+  // cuatro pares están medidos y pasan en las cinco paletas.
+  //
+  // Nada de `backdrop-filter`: esta barra es pegajosa, no fija, y ya trae fondo
+  // opaco (trampa 29). Ni una regla por tema: los cuatro tokens cambian solos.
+  .volver-busqueda {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    min-height: 2.25rem; // 36 px, por encima de los 24 de la trampa 53
+    margin: 0 0 0.6rem;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    color: var(--color-ink-strong);
+    font: inherit;
+    font-size: var(--font-size-small);
+    text-align: left;
+    cursor: pointer;
+    transition: var(--transition);
+    // El tamaño del icono se fija en el CONTENEDOR: el scoping de Svelte le
+    // pone al `<svg>` la clase de `Icon.svelte`, así que una regla
+    // `.volver-busqueda svg { width: … }` no le alcanzaría (trampa 28).
+    --icon-size: 1rem;
+
+    &:hover,
+    &:focus-visible {
+      border-color: var(--color-accent);
+      background: var(--color-surface-raised);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--color-accent);
+      outline-offset: 2px;
+    }
+  }
+
+  .volver-busqueda__icono {
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    color: var(--color-accent);
+  }
+
+  .volver-busqueda__texto {
+    flex: 0 0 auto;
+    font-weight: 700;
+  }
+
+  // El término se recorta con CSS y NUNCA cortando la cadena en JavaScript: un
+  // ideograma chino ocupa el doble que una letra latina, así que un tope de
+  // caracteres daría anchos distintos en cada idioma (es la lección de la
+  // trampa 46). `flex: 0 1 auto` y no `1 1 auto`: con `1`, un término corto
+  // («har») dejaría un hueco enorme dentro del botón.
+  // El término completo nunca se pierde: va en `title` y en `aria-label`.
+  .volver-busqueda__termino {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--font-size-tiny);
+    font-weight: 600;
+    color: var(--color-accent-ink);
   }
 
   .scroll-top-button {

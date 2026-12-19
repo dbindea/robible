@@ -54,6 +54,9 @@ export async function handler() {
         // Una hora: suficiente para no castigar al worker y poco para que una
         // predicación nueva no espere al siguiente despliegue.
         'Cache-Control': 'public, max-age=3600',
+        // Cloudflare no cachea XML por extensión —medido: `DYNAMIC`—, así que
+        // sin esto cada petición del rastreador llegaba al origen.
+        'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=3600',
       },
       body:
         '<?xml version="1.0" encoding="UTF-8"?>\n' +

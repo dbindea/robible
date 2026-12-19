@@ -169,11 +169,27 @@ function buildHtml({ sermon, canonicalUrl, redirectPath }) {
 </html>`;
 }
 
+// El porqué de estas dos constantes está en el comentario gemelo de
+// `topic-meta.mjs`: sin cabecera, Netlify responde `no-cache` y cada visita es
+// una invocación. El 302 va corto porque congela un «no existe» y el predicador
+// puede publicar en cualquier momento; el 404 va largo porque un slug inválido
+// no se vuelve válido.
+const CACHE_404 = {
+  'Cache-Control': 'public, max-age=3600, s-maxage=604800',
+  'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=604800',
+  'Content-Type': 'text/plain; charset=utf-8',
+};
+
+const CACHE_302 = {
+  'Cache-Control': 'public, max-age=60, s-maxage=300',
+  'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=300',
+};
+
 export async function handler(event) {
   const slug = getSlug(event);
 
   if (!isValidSlug(slug)) {
-    return { statusCode: 404, body: 'Sermon not found' };
+    return { statusCode: 404, headers: CACHE_404, body: 'Sermon not found' };
   }
 
   try {
@@ -184,7 +200,7 @@ export async function handler(event) {
       // mensaje de "esta predicación no existe".
       return {
         statusCode: 302,
-        headers: { Location: `/predica/${encodeURIComponent(slug)}?app=1` },
+        headers: { ...CACHE_302, Location: `/predica/${encodeURIComponent(slug)}?app=1` },
         body: '',
       };
     }
@@ -193,7 +209,7 @@ export async function handler(event) {
     const sermon = data?.sermon;
 
     if (!sermon?.title) {
-      return { statusCode: 404, body: 'Sermon not found' };
+      return { statusCode: 404, headers: CACHE_404, body: 'Sermon not found' };
     }
 
     const canonicalUrl = `${SITE_URL}/predica/${encodeURIComponent(slug)}`;
@@ -204,6 +220,7 @@ export async function handler(event) {
         // Más largo que el de los temas: una predicación publicada ya no se
         // toca casi nunca, mientras que a un tema se le añaden versículos.
         'Cache-Control': 'public, max-age=1800',
+        'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=1800',
         'Content-Type': 'text/html; charset=utf-8',
       },
       body: buildHtml({
@@ -215,9 +232,11 @@ export async function handler(event) {
   } catch {
     // Si el worker no responde, la SPA se apaña: pedirle al visitante que
     // vuelva más tarde sería peor que enseñarle la aplicación.
+    // Sin caché: el worker caído es transitorio y guardar esta redirección
+    // dejaría la predicación sin sus etiquetas OG después de que vuelva.
     return {
       statusCode: 302,
-      headers: { Location: `/predica/${encodeURIComponent(slug)}?app=1` },
+      headers: { 'Cache-Control': 'no-store', Location: `/predica/${encodeURIComponent(slug)}?app=1` },
       body: '',
     };
   }

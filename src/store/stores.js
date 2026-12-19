@@ -205,6 +205,42 @@ export const createReferenceSearchForm = (form, referencia, searchType) =>
     chapter: Number.isInteger(referencia?.chapter) ? [referencia.chapter - 1] : [],
   });
 
+/**
+ * El formulario con el que se lanza una búsqueda POR TEXTO.
+ *
+ * Existe porque `book` hace dos oficios incompatibles: sin texto es **el
+ * capítulo que se está leyendo** —`getFilterResult` devuelve justo ese capítulo
+ * cuando no hay nada que buscar— y con texto es **el ámbito de la búsqueda**.
+ * Mientras nadie buscaba nada daba igual; al escribir una palabra, no.
+ *
+ * Lo que pasaba, medido contra la VDC el 19 dic 2026: leyendo un capítulo,
+ * `Result.svelte` escribe su libro en el store, el panel se queda con esa foto
+ * y la vuelve a publicar con cada tecla, así que la búsqueda salía acotada a un
+ * libro que el usuario nunca eligió. `pastorul` devolvía 3 de 22, `Dumnezeu`
+ * 205 de 3.963 y `Alfa si Omega` CERO de 4. Y no hay síntoma: el aviso de
+ * «caută în toată Biblia» sólo salta con cero resultados (trampa 93), así que
+ * los 205 pasan por una búsqueda normal y nadie se entera de que faltan 3.758.
+ *
+ * La regla es por tanto: **el ámbito de una búsqueda por texto sólo existe si
+ * el usuario lo eligió a mano** —el cajón de libros, una búsqueda guardada que
+ * ya lo traía—. Venir leyendo un libro no es elegirlo. Sin texto no se toca
+ * nada: ahí `book` es la lectura y el store manda.
+ *
+ * Devuelve sólo la lista de libros y no un formulario entero a propósito: así
+ * el panel no cambia de paso la forma de su objeto —`searchText: ''` se
+ * convertiría en `null` y `searchType` se normalizaría— y esta regla se puede
+ * probar sola.
+ *
+ * @param {object} form el formulario tal cual lo tiene el panel
+ * @param {boolean} ambitoElegido si el libro lo puso el usuario a propósito
+ * @returns {number[]} los libros a los que se acota la búsqueda
+ */
+export const ambitoDeBusqueda = (form, ambitoElegido) => {
+  const libros = Array.isArray(form?.book) ? form.book : Number.isInteger(form?.book) ? [form.book] : [];
+  if (!form?.searchText) return libros;
+  return ambitoElegido ? libros : [];
+};
+
 export const selectedBibleVersion = writable(getSavedBibleVersion());
 export const themeMode = writable(getSavedThemeMode());
 

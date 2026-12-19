@@ -225,6 +225,26 @@
   const verMasResultados = () => {
     topeResultados += PASO_RESULTADOS;
   };
+
+  /**
+   * Devuelve la paginación a donde estaba al volver a una búsqueda.
+   *
+   * Hace falta porque el reactivo de arriba la reinicia a 200 en cuanto cambia
+   * el formulario, y restaurar una búsqueda ES cambiarlo. Sin esto, quien había
+   * pulsado «arată mai multe» dos veces y abría el resultado 500 volvía a una
+   * lista de 200 en la que su versículo no existe, y el desplazamiento hasta él
+   * salía en silencio.
+   *
+   * Se llama DESPUÉS del primer repintado, nunca dentro del reactivo: metido
+   * ahí, `topeResultados` sería a la vez dependencia y destinatario, que es el
+   * `svelte/infinite-reactive-loop` del que ya avisa el lint en otros dos sitios.
+   */
+  const restaurarTope = (valor) => {
+    if (!Number.isFinite(valor) || valor <= PASO_RESULTADOS) return;
+    // Tope del tope: 1.000 filas son ~375 ms de pintado extrapolando los 75 ms
+    // medidos para 200. Más que eso es un bloqueo visible al volver.
+    topeResultados = Math.min(valor, PASO_RESULTADOS * 5);
+  };
   $: isImmersive = $immersiveMode;
 
   // Update isCompareMode when pathname changes
@@ -376,7 +396,7 @@
       {:else if isNotesMode}
         <Notes {bible} {map} />
       {:else}
-        <Result {bible} {map} {result} {count} {verMasResultados} {totalAmpliados} />
+        <Result {bible} {map} {result} {count} {verMasResultados} {totalAmpliados} tope={topeResultados} {restaurarTope} />
       {/if}
     {/if}
   </div>

@@ -77,25 +77,40 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
-# ── OG images ────────────────────────────────────────────────────────────────
-# Se generan al vuelo, pero son deterministas: el mismo versículo da siempre la
-# misma imagen. El `max-age=60` de antes las hacía regenerarse cada minuto, y
-# cada regeneración es una invocación de función y tráfico de salida — por cada
-# uno de los 124.400 versículos. Una semana en el CDN, y si algún día cambia el
-# diseño de la tarjeta, se purga el caché en el despliegue.
-[[headers]]
-  for = "/.netlify/functions/og-image*"
-  [headers.values]
-    Cache-Control = "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
-    X-Robots-Tag = "noindex"
-
-[[headers]]
-  for = "/og/*"
-  [headers.values]
-    Cache-Control = "public, max-age=86400, s-maxage=604800, stale-while-revalidate=86400"
-    X-Robots-Tag = "noindex"
+# ── Aquí había dos bloques [[headers]] para /og/* y no servían de nada ───────
+#
+# Las cabeceras declaradas aquí sólo se aplican a ficheros que Netlify sirve de
+# su propio almacén. La documentación lo dice literalmente: «If you are proxying
+# content to your site or dealing with a URL handled by a function […] custom
+# headers won't be applied to that content». Comprobado en producción: aquí se
+# declaraba `s-maxage=604800` para `/og/*` y lo que salía era
+# `max-age=86400, stale-while-revalidate=604800`, o sea exactamente lo que pone
+# `og-image.mjs` y sin `s-maxage` ninguno.
+#
+# Dejarlos escritos era peor que no tenerlos: parecía que la caché del CDN
+# estaba resuelta, y era justo uno de los agujeros por los que se fue la cuota
+# de funciones de diciembre de 2026. Lo que de verdad gobierna esas respuestas
+# son las cabeceras del `return` de cada función, `Netlify-CDN-Cache-Control`
+# incluida. Lo mismo valía para `public/_headers`, que además está dormido
+# mientras este fichero exista.
 
 # ── Redirects ─────────────────────────────────────────────────────────────────
+# robible.netlify.app servía el sitio ENTERO, sin Cloudflare delante, sin
+# redirección y sin `X-Robots-Tag`: cada petición a una ruta de función desde
+# ese nombre era una invocación garantizada, sin ninguna capa que la absorbiera.
+#
+# Se cierra con la URL ABSOLUTA en `from`, que es el mecanismo de los redirects
+# de dominio. No existe una condición de host en Netlify —las condiciones
+# documentadas son Country, Language, Role y Cookie— y un `[[headers]]` tampoco
+# admite ninguna, así que un `X-Robots-Tag` limitado a ese hostname no se puede
+# escribir. Va EL PRIMERO de todos: el catch-all del final se lo comería.
+[[redirects]]
+  from = "https://robible.netlify.app/*"
+  to = "https://robible.com/:splat"
+  status = 301
+  force = true
+
+
 [[redirects]]
   from = "/og/verse/:version/:book/:chapter/:verse.svg"
   to = "/.netlify/functions/og-image?version=:version&book=:book&chapter=:chapter&verse=:verse"
