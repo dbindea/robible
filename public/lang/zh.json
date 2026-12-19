@@ -166,6 +166,11 @@
         "topics_login_required": "登录后可保存到分类",
         "highlight_login_required": "登录后即可标记经文",
         "verse_actions": "{reference} 的操作"
+      },
+      "back_to_search": {
+        "label": "返回搜索结果",
+        "term": "「{term}」",
+        "aria": "返回「{term}」的搜索结果"
       }
     },
     "favorites": {
@@ -721,7 +726,7 @@
       "back": "返回",
       "finish": "已讲完",
       "check_offline_ok": "讲道已可离线使用",
-        "check_offline_rebuilt": "刚刚已在本设备上准备好——可以离线讲道",
+      "check_offline_rebuilt": "刚刚已在本设备上准备好——可以离线讲道",
       "check_offline_missing": "讲道尚未准备好离线使用",
       "check_outline_ok": "提纲已就绪",
       "check_outline_missing": "尚无提纲 — 请先生成",
