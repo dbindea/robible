@@ -9,6 +9,26 @@ const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const DATA_DIR = path.join(ROOT_DIR, 'public', 'data');
 const TODAY = new Date().toISOString().slice(0, 10);
+
+// ── Cuándo cambió de verdad el texto bíblico ────────────────────────────────
+//
+// Hasta el 19 dic 2026 los 5.444 `lastmod` de libros, capítulos y versículos
+// llevaban la fecha del BUILD. O sea que cada despliegue le decía a Google «han
+// cambiado las 5.444 páginas» — ocho veces sólo en diciembre— y compraba un
+// rastreo completo que nadie necesitaba: el texto de un capítulo bíblico no ha
+// cambiado desde que se importó la versión. Eso alimentaba justo el problema
+// que agotó la cuota de funciones, porque cada repaso vuelve a pedir las 424
+// URLs de versículo, que las sirve `verse-meta`.
+//
+// Es una constante y no la fecha de modificación del fichero a propósito: el
+// `mtime` depende de cuándo se clonó el repositorio, así que daría un valor
+// distinto en cada máquina y en cada despliegue — exactamente el problema que
+// se viene a quitar.
+//
+// SÚBELA sólo cuando cambie el texto de verdad: al añadir una versión, al
+// corregir una importación o si `build-bible-data.mjs` regenera los JSON.
+const BIBLIA_LASTMOD = '2026-09-16';
+
 const SITE_URL = 'https://robible.com';
 const DEFAULT_IMAGE = `${SITE_URL}/assets/img/logo.png`;
 
@@ -556,7 +576,9 @@ async function escribirVersiculosIndexables(versionDataList) {
       lineas.push(`Allow: ${ruta}`);
       urls.push({
         loc: absoluteUrl(ruta),
-        lastmod: TODAY,
+        // Estas 424 las sirve `verse-meta`: cada repaso que compra un `lastmod`
+        // nuevo son 424 invocaciones de función. Y un versículo no cambia.
+        lastmod: BIBLIA_LASTMOD,
         changefreq: 'monthly',
         priority: '0.6',
         alternates: getAlternates(versionDataList, { book: ref.book, chapter: ref.chapter, verse: ref.verse }),
@@ -635,7 +657,7 @@ async function main() {
           content: getBookContent(versionData, book),
         }),
       );
-      bookUrls.push({ loc: absoluteUrl(bookPath), lastmod: TODAY, priority: '0.8' });
+      bookUrls.push({ loc: absoluteUrl(bookPath), lastmod: BIBLIA_LASTMOD, priority: '0.8' });
 
       const chapters = versionData.bible[book] || [];
 
@@ -682,7 +704,7 @@ async function main() {
             content: getChapterContent(versionData, book, chapter),
           }),
         );
-        chapterUrls.push({ loc: absoluteUrl(chapterPath), lastmod: TODAY, priority: '0.7', alternates: getAlternates(versionDataList, { book, chapter }) });
+        chapterUrls.push({ loc: absoluteUrl(chapterPath), lastmod: BIBLIA_LASTMOD, priority: '0.7', alternates: getAlternates(versionDataList, { book, chapter }) });
 
         // No se generan páginas estáticas por versículo. Antes había una por
         // versículo y versión (~31.000 archivos cada una): hinchaban el build y
