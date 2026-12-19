@@ -1,7 +1,7 @@
 # RoBible — Roadmap
 
 > Documento vivo. Actualizado en cada milestone.
-> Última actualización: **16 dic 2026** — música nueva y la Biblia a scroll. Ver [Historial de cambios recientes](#historial-de-cambios-recientes).
+> Última actualización: **19 dic 2026** — la cuota de Funciones de Netlify y el buscador. Ver [Historial de cambios recientes](#historial-de-cambios-recientes).
 > El modo de trabajo sigue siendo el de [Estado al cerrar el desarrollo](#estado-al-cerrar-el-desarrollo-17-sep-2026) (17 sep 2026): **se corrigen síntomas reales, no se empiezan funciones nuevas**. Esa sección es por la que hay que empezar.
 
 > Documentación de referencia: [CLAUDE.md](CLAUDE.md) · [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · [docs/OPERACIONES.md](docs/OPERACIONES.md)
@@ -959,6 +959,24 @@ editor tipo Word, ni roles más allá de Utilizator/Predicator.
 ---
 
 ## Historial de cambios recientes
+
+**2026-12-19 — Netlify pausa el sitio por la cuota de Funciones, y el buscador deja de mentir**
+
+Empezó con «he llegado en netlify a 125 %, ¿será por las canciones?». No eran
+las canciones: un `.mp3` no invoca ninguna función. Lo que reventó es el
+contador de **invocaciones** —167.744 de 125.000, con el tiempo de ejecución en
+3 h de 100—, y buscando por qué apareció un fallo de datos que llevaba meses en
+producción sin dar ningún síntoma.
+
+- **Las páginas de capítulo publicaban 124.400 URLs de función.** Cada una de las 4.756 emitía un `<a href>` por versículo, y esa ruta la sirve `verse-meta`: un solo recorrido completo es el 99,5 % del tope mensual. Con 185 visitas humanas en diciembre (medido en `page_views`), 167.744 invocaciones son 843 por visita — no venían de usuarios. Hoy sólo llevan enlace los 424 que de verdad se indexan, los mismos del `robots.txt` y de `verses.xml`. Trampa 109
+- **Y el `Disallow` no bastaba**: medido con User-Agent reales, AhrefsBot, SemrushBot, DataForSeoBot y `python-requests` reciben 200 en las rutas que tienen prohibidas. Lo que corta es una regla WAF, y hay dos formas de escribirla mal — con `not cf.client.bot` (son bots verificados) o bloqueando lo que no lleve `Mozilla/` (WhatsApp y Facebook no lo llevan). Trampa 108
+- **Los 404 de las funciones salían `no-cache`**, o sea una invocación por intento para siempre, sobre una superficie de ~217.700 URLs aceptadas contra 124.400 enlazadas. Y **ninguna función pedía la caché durable de Netlify**. Las cabeceras de `netlify.toml` no llegaban: está documentado que no alcanzan a una función, y había dos bloques escritos para `/og/*` que no se aplicaron nunca y hacían parecer resuelto justo esto. Trampa 108
+- **`robible.netlify.app` servía el sitio entero** sin Cloudflare delante, sin redirección y sin `X-Robots-Tag`. Cerrado con un 301 por URL absoluta en `from`, que es el único mecanismo. Trampa 108
+- **El sitemap sellaba los `lastmod` con la fecha del build**: cada despliegue anunciaba 5.444 páginas cambiadas y compraba un rastreo que vuelve a pedir las 424 URLs de función. Trampa 109
+- **El buscador se acotaba solo al libro que estabas leyendo.** `book` es la posición de lectura sin texto y el ámbito con texto, y el panel republicaba una foto vieja: `pastorul` devolvía 3 de 22, `Dumnezeu` 205 de 3.963 y `Alfa si Omega` **0 de 4**. Sin síntoma, porque el aviso de «busca en toda la Biblia» sólo salta con cero resultados. Verificado en el navegador: 22 resultados de 12 libros. Trampa 109
+- **«Înapoi la rezultate»**, que era la otra petición. Un billete de ~240 bytes en `sessionStorage` con el formulario, nunca los versículos —rehacer la búsqueda son 8 ms y la lista de «lui» 3.010 KB—, el botón dentro de la barra pegajosa que ya existe, y el **botón atrás del navegador arreglado de paso**: era el único sitio del que no se podía volver, porque es el único que no es una ruta. Trampa 110
+- 632 tests. **Sin bump del service worker**: nada de esto toca lo que precachea
+- **Pendiente del propietario**: el merge a `master`, y dos reglas WAF en Cloudflare que se pueden poner con el sitio pausado. La pausa se levanta sola el 1 de enero
 
 **2026-12-16 — Música nueva, y la Biblia a scroll se asienta**
 
