@@ -108,6 +108,20 @@ function buildSvg({ reference, text, bibleName }) {
 </svg>`;
 }
 
+// Un 404 sin cabecera lo sirve Netlify con `no-cache`, así que no lo guarda
+// nadie y cada intento es una invocación. El porqué, con lo medido, está en el
+// comentario gemelo de `verse-meta.mjs`.
+//
+// Aquí importa además por una razón propia: esta función exige el id NUMÉRICO
+// del libro (`Number.isInteger(params.book)`), así que cualquier URL construida
+// con el slug —`/og/verse/vdc/ioan/9/22.svg`, que es la forma «natural» si
+// alguien la escribe a mano o un bot reconstruye rutas— cae aquí.
+const CACHE_404 = {
+  'Cache-Control': 'public, max-age=3600, s-maxage=604800',
+  'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=604800',
+  'Content-Type': 'text/plain; charset=utf-8',
+};
+
 export async function handler(event) {
   const params = getParams(event);
   const versionConfig = getBibleVersionConfig(params.version);
@@ -117,7 +131,7 @@ export async function handler(event) {
     !(Number.isInteger(params.book) && params.book >= 0) ||
     ![params.chapter, params.verse].every((value) => Number.isInteger(value) && value > 0)
   ) {
-    return { statusCode: 404, body: 'OG image not found' };
+    return { statusCode: 404, headers: CACHE_404, body: 'OG image not found' };
   }
 
   try {
@@ -129,7 +143,7 @@ export async function handler(event) {
     const bookName = map[params.book];
 
     if (!text || !bookName) {
-      return { statusCode: 404, body: 'OG image not found' };
+      return { statusCode: 404, headers: CACHE_404, body: 'OG image not found' };
     }
 
     return {
@@ -137,6 +151,15 @@ export async function handler(event) {
       headers: {
         'Access-Control-Allow-Origin': '*',
         'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+        // El borde de Cloudflare ya cachea esto por ser `.svg` —medido: MISS y
+        // luego HIT—, pero es por centro de datos. La caché durable de Netlify
+        // es compartida, así que la primera petición desde el segundo POP deja
+        // de ser una invocación.
+        'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=604800, stale-while-revalidate=604800',
+        // Vivía en un `[[headers]]` de netlify.toml que nunca llegó a aplicarse
+        // (las cabeceras declaradas allí no alcanzan a una función). Sirve para
+        // la vista previa al compartir, no para el buscador de imágenes.
+        'X-Robots-Tag': 'noindex',
         'Content-Type': 'image/svg+xml; charset=utf-8',
       },
       body: buildSvg({
@@ -147,6 +170,16 @@ export async function handler(event) {
     };
   } catch (error) {
     console.error(error);
-    return { statusCode: 500, body: 'Unable to build OG image' };
+    // Corta a propósito: un 500 suele ser transitorio y congelarlo una semana
+    // convertiría un tropiezo en una tarjeta rota durante días.
+    return {
+      statusCode: 500,
+      headers: {
+        'Cache-Control': 'public, max-age=60, s-maxage=300',
+        'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=300',
+        'Content-Type': 'text/plain; charset=utf-8',
+      },
+      body: 'Unable to build OG image',
+    };
   }
 }

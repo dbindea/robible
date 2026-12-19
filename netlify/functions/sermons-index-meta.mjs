@@ -175,6 +175,11 @@ export async function handler() {
       // Media hora: se publican predicaciones entre despliegues, pero tampoco
       // tan a menudo como para no cachear nada.
       'Cache-Control': 'public, max-age=1800',
+      // La caché durable de Netlify. Ésta es la única de las seis que ya se
+      // amortiguaba sola —medido: dos peticiones seguidas con `age: 1730` y
+      // `age: 1732`, o sea servidas del almacén de Netlify sin invocar nada—,
+      // así que aquí la cabecera sólo hace explícito lo que ya ocurría.
+      'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=1800',
       'Content-Type': 'text/html; charset=utf-8',
     },
     body,

@@ -211,24 +211,50 @@ function buildHtml({
 </html>`;
 }
 
+// ── Un 404 SIN cabecera de caché es una invocación por cada intento ─────────
+//
+// Esto costó la cuota de funciones de diciembre de 2026. Una respuesta que no
+// declara nada la sirve Netlify con `cache-control: no-cache`, así que ni su
+// caché durable ni el borde de Cloudflare la guardan: medido contra producción,
+// tres peticiones seguidas a `/biblia/vdc/ioan/3/99` dieron tres
+// `x-nf-request-id` distintos, o sea tres invocaciones, y Cloudflare las marcó
+// `EXPIRED` —tiene la copia, pero revalida contra el origen cada vez—.
+//
+// Y la superficie es enorme: esta función acepta 7 versiones × ~31.100
+// versículos ≈ 217.700 URLs, de las que sólo 124.400 están enlazadas. Todo lo
+// demás, más cualquier número de versículo fuera de rango, era un 404 sin
+// amortiguar para siempre.
+//
+// La cabecera va EN LA FUNCIÓN y no en `netlify.toml`: está documentado —y
+// comprobado en producción— que los `[[headers]]` no alcanzan a la respuesta de
+// una función. `durable` pide además la caché compartida de Netlify, que es la
+// que ahorra la invocación de verdad cuando el borde de Cloudflare falla.
+const CACHE_404 = {
+  'Cache-Control': 'public, max-age=3600, s-maxage=604800',
+  'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=604800',
+  'Content-Type': 'text/plain; charset=utf-8',
+};
+
+const noEncontrado = () => ({ statusCode: 404, headers: CACHE_404, body: 'Verse not found' });
+
 export async function handler(event) {
   const params = getVerseParams(event);
 
   if (!isValidBibleVersion(params.version)) {
-    return { statusCode: 404, body: 'Verse not found' };
+    return noEncontrado();
   }
 
   const hasBookReference =
     (Number.isInteger(params.book) && params.book >= 0) || (typeof params.bookSlug === 'string' && params.bookSlug);
 
   if (!hasBookReference || ![params.chapter, params.verse].every((value) => Number.isInteger(value) && value > 0)) {
-    return { statusCode: 404, body: 'Verse not found' };
+    return noEncontrado();
   }
 
   const versionConfig = getBibleVersionConfig(params.version);
 
   if (!versionConfig) {
-    return { statusCode: 404, body: 'Verse not found' };
+    return noEncontrado();
   }
   try {
     const [map, bible] = await Promise.all([
@@ -241,7 +267,7 @@ export async function handler(event) {
     const bookName = map[book];
 
     if (!verseText || !bookName) {
-      return { statusCode: 404, body: 'Verse not found' };
+      return noEncontrado();
     }
 
     const reference = `${bookName} ${params.chapter}:${params.verse}`;
@@ -270,6 +296,13 @@ export async function handler(event) {
         // `s-maxage` es para el CDN, `max-age` para el navegador; separados
         // porque el edge puede guardarlo mucho más tiempo sin riesgo.
         'Cache-Control': 'public, max-age=3600, s-maxage=604800, stale-while-revalidate=86400',
+        // La caché durable de Netlify, que es otra capa y hace falta: el borde
+        // de Cloudflare deduplica peticiones repetidas a la MISMA URL, pero un
+        // rastreador que camina 124.400 direcciones distintas no repite ninguna
+        // y llegaba íntegro al origen. Sin esta cabecera, Netlify responde
+        // `cache-status: "Netlify Durable"; fwd=bypass` y cada petición es una
+        // invocación.
+        'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=604800, stale-while-revalidate=86400',
         'Content-Type': 'text/html; charset=utf-8',
       },
       body: buildHtml({
@@ -288,6 +321,19 @@ export async function handler(event) {
     };
   } catch (error) {
     console.error(error);
-    return { statusCode: 500, body: 'Unable to build verse metadata' };
+    // Caché corta y no larga: un 500 es casi siempre un fallo transitorio
+    // —un fichero que no estaba al desplegar— y congelarlo una semana
+    // convertiría un tropiezo en una página rota durante días. Pero alguna
+    // tiene que llevar: sin ella, un enlace a una versión cuyos datos no se
+    // empaquetaron es una invocación por cada intento, para siempre.
+    return {
+      statusCode: 500,
+      headers: {
+        'Cache-Control': 'public, max-age=60, s-maxage=300',
+        'Netlify-CDN-Cache-Control': 'public, durable, s-maxage=300',
+        'Content-Type': 'text/plain; charset=utf-8',
+      },
+      body: 'Unable to build verse metadata',
+    };
   }
 }
