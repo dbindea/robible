@@ -58,10 +58,22 @@ Ojo con dos copias en `public/` que confunden:
 
 ## Despliegue del frontend (Cloudflare Workers)
 
-> **Ya NO es automático.** Hasta el 21 dic 2026 lo compilaba y publicaba Netlify al
-> mergear a `master`; desde la migración, mergear no publica nada. Hay que
-> compilar y desplegar a mano, y el CI en verde **no** significa que esté en
-> producción.
+**Automático al empujar a `master`**, con el job `desplegar` de [ci.yml](../.github/workflows/ci.yml), que sólo arranca si lint, tests y build han pasado. Hubo una ventana —del 21 dic 2026, la migración, hasta que se automatizó ese mismo día— en la que mergear no publicaba nada: lo automático era el build de Netlify y se perdió con él.
+
+Se automatizó por lo que costó el despliegue manual: subió un bundle compilado con el `.env.local` de la máquina. **Un runner parte siempre de un checkout limpio y sin `.env.local`**, que es exactamente la condición que se perdió al dejar Netlify.
+
+Antes de tocar producción, el job comprueba el **artefacto** —que el bundle no contenga un localhost y sí la URL del worker— y que las dos `[[routes]]` sigan declaradas en `wrangler.toml`; después del deploy, pide el dominio de verdad y verifica que sirve el bundle recién subido por los dos caminos (un capítulo, que sirve la capa de assets, y un versículo, que invoca el Worker).
+
+**Secretos del repositorio** (Settings → Secrets and variables → Actions):
+
+| Secreto | Qué es |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Token de API con **Workers Scripts: Edit** (cuenta) y **Workers Routes: Edit** (zona `robible.com`). Sin el segundo, el deploy falla al sincronizar las rutas |
+| `CLOUDFLARE_ACCOUNT_ID` | El id de cuenta. No está en `wrangler.toml` a propósito, para no dejar el identificador de la cuenta en el repo |
+
+El `wranglerVersion` va **clavado** y no en `4`: esto despliega producción, y un cambio de comportamiento en la subida de assets o en la sincronización de rutas no se descubre en caliente. Al subirlo hay que comprobar antes que acepta el `compatibility_date` del `wrangler.toml` — la 4.127.0 no admite fechas posteriores al 2026-09-02.
+
+**A mano**, si hace falta (y comprobando antes que las rutas están en el fichero del árbol desde el que se lanza):
 
 ```bash
 npm run build                      # dist/ + páginas SEO + sitemaps
@@ -191,7 +203,8 @@ wrangler d1 execute robible-db --remote --command "DELETE FROM users WHERE nickn
 | Los usuarios no ven los cambios tras un deploy | ¿Se bumpeó `CACHE_NAME` del SW? |
 | Un recurso externo no carga en producción y sí en local | La CSP no lo incluye, en los tres sitios que la declaran |
 | Se entra en la cuenta pero no sincroniza, y leer la Biblia va bien | El bundle salió apuntando a `127.0.0.1`. Compilar con `.env.production` presente y volver a desplegar |
-| Un cambio mergeado a `master` no aparece en producción | Desde el 21 dic 2026 el deploy **no es automático**: hay que lanzar `wrangler deploy` |
+| Un cambio mergeado a `master` no aparece en producción | Mirar el job `desplegar` de Actions. Si no llegó a arrancar, falló `verificar`; si falló él, el error dice cuál de las dos guardas saltó |
+| El deploy falla con `Authentication error` al sincronizar rutas | Al token le falta **Workers Routes: Edit** sobre la zona. Con sólo Workers Scripts sube el código pero no puede tocar las rutas |
 | Un texto sale como `app.algo.clave` | Falta esa clave en el `public/lang/*.json` de ese idioma |
 | El health del API | `curl https://robible-api.robible.workers.dev/api/health` |
 | `wrangler deploy` → `Authentication error [code: 10000]` | **No es un problema de permisos: el token apunta a otra cuenta.** Las credenciales de wrangler son **globales, no por proyecto**, así que un `wrangler login` hecho para otro proyecto se lleva por delante la sesión de RoBible. `wrangler whoami` tiene que decir `Dbindea@gmail.com's Account` (`335ec3b5…`); la cuenta que espera el worker está apuntada en `node_modules/.cache/wrangler/wrangler-account.json`. Para no depender de con qué cuenta estés logueado, un `CLOUDFLARE_API_TOKEN` de esa cuenta en el entorno gana sobre el OAuth |
