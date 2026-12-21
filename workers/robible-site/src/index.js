@@ -210,6 +210,33 @@ export default {
     const url = new URL(request.url);
     const ruta = url.pathname;
 
+    // ── `www` → dominio pelado, PERO sólo donde el Worker llega ─────────────
+    //
+    // Esto lo hacía Netlify solo, con su ajuste de «dominio principal», y no
+    // está en `netlify.toml` porque era de su panel: al migrar se perdía sin que
+    // nada en el repo lo delatara.
+    //
+    // OJO, y esto es lo que hay que saber antes de tocarlo: desde aquí NO se
+    // puede redirigir el sitio entero. Sin `run_worker_first` —que no se pone a
+    // propósito, ver `wrangler.toml`— una petición que case con un fichero de
+    // `dist/` la sirve la capa de assets SIN INVOCAR EL WORKER. Medido en el
+    // edge el 21 dic 2026: bajo `www`, `/` y `/biblia/vdc/ioan/3` salen 200
+    // mientras que `/profil`, `/scroll`, `/biblia/vdc/ioan/3/16` y
+    // `/tema/dragoste` sí dan 301. O sea que esto cubre las rutas de la
+    // aplicación y las de metadatos, y deja fuera la portada y los 4.756
+    // capítulos, que son justo los que se indexan.
+    //
+    // Para ésos el duplicado lo resuelve el `canonical`, que `generate-seo.mjs`
+    // escribe siempre apuntando al dominio pelado, y el sitemap, que sólo lista
+    // URLs peladas. Si alguna vez hace falta el 301 de verdad para todo, es una
+    // Redirect Rule de la zona (Single Redirects entra en el plan gratuito):
+    // ésas corren ANTES que los assets y que el Worker. No se puede escribir
+    // desde este repo.
+    if (url.hostname === 'www.robible.com') {
+      url.hostname = 'robible.com';
+      return Response.redirect(url.toString(), 301);
+    }
+
     // ── `?app=1`: la aplicación, nunca la función ───────────────────────────
     //
     // Es el par de reglas que en `netlify.toml` va DELANTE de cada ruta de
