@@ -1,4 +1,4 @@
-const CACHE_NAME = 'robible-v45';
+const CACHE_NAME = 'robible-v46';
 
 // ── Los datos bíblicos viven en una caché SIN versión ────────────────────────
 //

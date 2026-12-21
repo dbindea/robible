@@ -8,7 +8,7 @@
 | Entorno | Frontend | Backend |
 |---|---|---|
 | Local | `http://localhost:5173` (Vite) | `http://127.0.0.1:8787` (`dev-server.js` + SQLite) |
-| Producción | `https://robible.com` (Netlify) | `https://robible-api.robible.workers.dev` (Workers + D1) |
+| Producción | `https://robible.com` (Workers + Static Assets, desde el 21 dic 2026) | `https://robible-api.robible.workers.dev` (Workers + D1) |
 
 Node ≥ 24.15.0 (`.nvmrc`). El backend requiere Node ≥ 22.5 por `node:sqlite`.
 
@@ -56,23 +56,42 @@ Ojo con dos copias en `public/` que confunden:
 - **`public/sitemap.xml`** sí lo reescribe el build (`generate-seo.mjs:524`), además de generar el de `dist/`. Por eso aparece como modificado en `git status` después de cada `npm run build`, aunque solo cambien las fechas `lastmod`. Es ruido esperado en el diff.
 - **`public/sitemaps/static.xml`** es una instantánea vieja que **nadie regenera**: los sitemaps troceados solo se escriben en `dist/sitemaps/`. No la edites a mano pensando que sirve para algo.
 
-## Despliegue del frontend (Netlify)
+## Despliegue del frontend (Cloudflare Workers)
 
-Automático al mergear a `master`. Configuración en [netlify.toml](../netlify.toml):
+> **Ya NO es automático.** Hasta el 21 dic 2026 lo compilaba y publicaba Netlify al
+> mergear a `master`; desde la migración, mergear no publica nada. Hay que
+> compilar y desplegar a mano, y el CI en verde **no** significa que esté en
+> producción.
 
-- `command = "npm run build"`, `publish = "dist"`
-- Functions en `netlify/functions/`, con `public/data/**` incluido en el bundle (las necesita `og-image` para leer el versículo)
-- CSP estricta: cualquier dominio externo nuevo (analytics, fuentes, API) hay que **añadirlo a la cabecera `Content-Security-Policy`** o el navegador lo bloqueará
-- `connect-src` ya incluye `https://robible-api.robible.workers.dev`
-- SPA fallback: `/*` → `/index.html` con status 200
-
-**Variable de entorno obligatoria en Netlify:**
-
-```
-VITE_API_BASE_URL=https://robible-api.robible.workers.dev
+```bash
+npm run build                      # dist/ + páginas SEO + sitemaps
+cd workers/robible-site
+wrangler deploy
 ```
 
-Sin ella `USE_BACKEND` es `false`: la app funciona en modo offline puro sobre `localStorage`, sin sincronización entre dispositivos, y avisa por consola en builds de producción. (Antes de arreglar el hallazgo 2, en ese caso apuntaba a `http://127.0.0.1:8787` y fallaba en silencio.)
+Configuración en [workers/robible-site/wrangler.toml](../workers/robible-site/wrangler.toml). Cuatro ajustes de ese fichero son load-bearing y están explicados en la **trampa 111** de [CLAUDE.md](../CLAUDE.md): sin `run_worker_first`, sin `not_found_handling`, `html_handling` en `auto-trailing-slash` y `workers_dev = false`. Y las dos `[[routes]]` son el interruptor del dominio: **wrangler las sincroniza con lo que diga el fichero del árbol desde el que se lanza**, así que un deploy desde una rama donde estén comentadas las retira y el dominio se queda sin servir.
+
+Tras el deploy, comprobar que ninguna respuesta lleve `x-nf-request-id` y que `/biblia/vdc/ioan/3` siga en 200. Las peticiones a ficheros estáticos no cuentan contra el tope de 100.000 diarias; sólo las seis rutas de metadatos invocan el Worker.
+
+**`git status` sale sucio después de cada build**: `public/sitemap.xml` lo reescribe `generate-seo.mjs`. Es ruido esperado, no lo commitees por inercia.
+
+### La URL del backend va en el repo, no en un panel
+
+[.env.production](../.env.production) fija `VITE_API_BASE_URL=https://robible-api.robible.workers.dev` y **no se puede borrar**.
+
+Mientras compilaba Netlify, esa variable vivía en su panel y el `.env.local` de cada máquina —que apunta a `127.0.0.1:8787`— no estaba en su checkout. Ahora el build corre en la máquina de quien despliega, y **Vite carga `.env.local` también en el build de producción**: el primer despliegue de la migración subió un bundle que llamaba al localhost de quien lo compiló. Vite carga `.env` → `.env.local` → `.env.<modo>` → `.env.<modo>.local`, cada uno pisando al anterior, así que el fichero de modo gana pase lo que pase en la máquina.
+
+**El síntoma no se ve en pantalla**: leer la Biblia funciona perfectamente —es fichero—, y lo que se rompe es entrar en la cuenta, sincronizar entre dispositivos y guardar predicaciones, que caen a `localStorage` sin avisar porque ése es el fallback por diseño. Se comprueba sobre el bundle desplegado, no abriendo la portada:
+
+```bash
+curl -s https://robible.com/assets/index-*.js | grep -c '127.0.0.1'   # tiene que dar 0
+```
+
+Lo vigila `tests/build-api-url.test.js`. Si `VITE_API_BASE_URL` faltara del todo, `USE_BACKEND` sería `false` y la app funcionaría en modo offline puro, también sin sincronización, avisando por consola.
+
+### CSP y cabeceras
+
+La política de seguridad vive en **tres** sitios que tienen que decir lo mismo (`netlify.toml`, [public/_headers](../public/_headers) y `CABECERAS_SEGURIDAD` en el Worker); los compara `tests/permissions-policy.test.js`. En Cloudflare el que manda para los ficheros es `_headers`, y para las respuestas del Worker la constante. Cualquier dominio externo nuevo (analytics, fuentes, API) hay que añadirlo a `Content-Security-Policy` en los tres o el navegador lo bloqueará. `connect-src` ya incluye `https://robible-api.robible.workers.dev`.
 
 ## Despliegue del backend (Cloudflare)
 
@@ -170,7 +189,9 @@ wrangler d1 execute robible-db --remote --command "DELETE FROM users WHERE nickn
 | `401 invalid_or_expired_token` | La sesión se valida contra la tabla `auth_sessions`, no solo por firma. Un logout o una rotación de `JWT_SECRET` la revocan |
 | `429` con `Retry-After` | Rate limit: 30/min y 500/h por IP y endpoint. Ajustable en `wrangler.toml` |
 | Los usuarios no ven los cambios tras un deploy | ¿Se bumpeó `CACHE_NAME` del SW? |
-| Un recurso externo no carga en producción y sí en local | La CSP de `netlify.toml` no lo incluye |
+| Un recurso externo no carga en producción y sí en local | La CSP no lo incluye, en los tres sitios que la declaran |
+| Se entra en la cuenta pero no sincroniza, y leer la Biblia va bien | El bundle salió apuntando a `127.0.0.1`. Compilar con `.env.production` presente y volver a desplegar |
+| Un cambio mergeado a `master` no aparece en producción | Desde el 21 dic 2026 el deploy **no es automático**: hay que lanzar `wrangler deploy` |
 | Un texto sale como `app.algo.clave` | Falta esa clave en el `public/lang/*.json` de ese idioma |
 | El health del API | `curl https://robible-api.robible.workers.dev/api/health` |
 | `wrangler deploy` → `Authentication error [code: 10000]` | **No es un problema de permisos: el token apunta a otra cuenta.** Las credenciales de wrangler son **globales, no por proyecto**, así que un `wrangler login` hecho para otro proyecto se lleva por delante la sesión de RoBible. `wrangler whoami` tiene que decir `Dbindea@gmail.com's Account` (`335ec3b5…`); la cuenta que espera el worker está apuntada en `node_modules/.cache/wrangler/wrangler-account.json`. Para no depender de con qué cuenta estés logueado, un `CLOUDFLARE_API_TOKEN` de esa cuenta en el entorno gana sobre el OAuth |

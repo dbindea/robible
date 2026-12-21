@@ -16,7 +16,7 @@
 | Datos | JSON estáticos | `public/data/{version}/` |
 | Offline | Service Worker propio | `public/sw.js` |
 | Backend | Hono + Cloudflare Workers + D1 | `workers/robible-api/` |
-| Hosting | Netlify (frontend) + Cloudflare (API) | |
+| Hosting | Cloudflare Workers + Static Assets (sitio) + Workers + D1 (API) | `workers/robible-site/` |
 
 ## Arranque
 
