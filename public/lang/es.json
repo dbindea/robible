@@ -8,7 +8,12 @@
       "invalid_bible_version": "Versión bíblica inválida.",
       "bible_load_failed": "No se pudo cargar la versión bíblica seleccionada.",
       "bible_file_hint": "Comprueba que existan los ficheros",
-      "and": "y"
+      "and": "y",
+      "bible_not_downloaded": "Esta traducción no está descargada en este dispositivo.",
+      "bible_not_downloaded_hint": "Necesitas conexión una sola vez para descargarla. Después se lee también sin internet.",
+      "bible_load_failed_hint": "Comprueba la conexión y vuelve a intentarlo. Lo ya descargado sigue disponible.",
+      "available_offline": "Disponibles sin conexión en este dispositivo:",
+      "retry": "Intentar de nuevo"
     },
     "nav": {
       "logo_label": "RoBible",
@@ -934,7 +939,11 @@
       "versions_title": "Versiones de la Biblia",
       "versions_hint": "Elige qué versiones aparecen en el selector de arriba, al comparar y al proyectar. Sin cuenta se ven las cuatro de siempre.",
       "versions_reading": "Es la versión que estás leyendo ahora. Cámbiala primero.",
-      "versions_last": "Tiene que quedar al menos una activada."
+      "versions_last": "Tiene que quedar al menos una activada.",
+      "versions_offline": "Disponible sin conexión",
+      "versions_offline_partial": "Descarga incompleta",
+      "versions_storage": "Espacio usado",
+      "versions_storage_protected": "protegido frente al borrado"
     },
     "memorize": {
       "eyebrow": "Ejercicio",

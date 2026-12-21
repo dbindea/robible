@@ -7,6 +7,15 @@ const DATA_DIRECTORIES = [
   path.resolve(process.env.LAMBDA_TASK_ROOT || process.cwd(), 'public', 'data'),
 ];
 
+// De dónde salen los datos bíblicos. Mismo mecanismo y mismo porqué que en
+// `verse-meta.mjs`: en Netlify del disco, en Cloudflare del binding de assets.
+let lectorDeDatos = null;
+
+/** @param {(rutaRelativa: string) => Promise<unknown>} fn */
+export const usarLectorDeDatos = (fn) => {
+  lectorDeDatos = fn;
+};
+
 function escapeHtml(value = '') {
   return String(value)
     .replaceAll('&', '&amp;')
@@ -40,6 +49,10 @@ function getParams(event) {
 }
 
 async function readJsonFromDataDirectory(version, fileName) {
+  if (lectorDeDatos) {
+    return lectorDeDatos(version ? `${version}/${fileName}` : fileName);
+  }
+
   const errors = [];
 
   for (const dataDirectory of [...new Set(DATA_DIRECTORIES)]) {

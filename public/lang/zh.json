@@ -8,7 +8,12 @@
       "invalid_bible_version": "圣经版本无效。",
       "bible_load_failed": "无法加载所选圣经版本。",
       "bible_file_hint": "请检查文件是否存在",
-      "and": "和"
+      "and": "和",
+      "bible_not_downloaded": "此译本尚未下载到本设备。",
+      "bible_not_downloaded_hint": "只需联网一次即可下载。下载后即使没有网络也能阅读。",
+      "bible_load_failed_hint": "请检查网络连接后重试。已下载的内容仍然可用。",
+      "available_offline": "本设备可离线使用的译本：",
+      "retry": "重试"
     },
     "nav": {
       "logo_label": "RoBible",
@@ -934,7 +939,11 @@
       "versions_title": "圣经译本",
       "versions_hint": "选择哪些译本出现在顶部选择器、对照和投影中。未登录时显示常用的四个。",
       "versions_reading": "这是你正在阅读的译本，请先切换。",
-      "versions_last": "至少要保留一个。"
+      "versions_last": "至少要保留一个。",
+      "versions_offline": "可离线使用",
+      "versions_offline_partial": "下载不完整",
+      "versions_storage": "已用空间",
+      "versions_storage_protected": "已防止被清除"
     },
     "memorize": {
       "eyebrow": "练习",

@@ -47,11 +47,13 @@
     # Bloquear que los datos se embedding en iframes externos
     X-Content-Type-Options = "nosniff"
 
-[[headers]]
-  for = "/data/*/bible.map.json"
-  [headers.values]
-    Cache-Control = "public, max-age=31536000, immutable"
-    X-Robots-Tag = "noai, noimageai"
+# Aquí había un bloque `/data/*/bible.map.json` que repetía exactamente las dos
+# cabeceras del bloque `/data/*` de arriba. En Netlify era inofensivo —gana la
+# regla más específica— pero su gemelo en `public/_headers` sí hacía daño en
+# Cloudflare, que las ACUMULA en vez de sustituirlas: medido en `wrangler dev`,
+# salía `Cache-Control: public, max-age=31536000, immutable, public,
+# max-age=31536000, immutable`. Se quitó de los dos ficheros a la vez para que
+# no vuelvan a divergir.
 
 [[headers]]
   for = "/sw.js"

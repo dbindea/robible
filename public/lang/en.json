@@ -8,7 +8,12 @@
       "invalid_bible_version": "Invalid Bible version.",
       "bible_load_failed": "Could not load the selected Bible version.",
       "bible_file_hint": "Check that the files exist",
-      "and": "and"
+      "and": "and",
+      "bible_not_downloaded": "This translation is not downloaded on this device.",
+      "bible_not_downloaded_hint": "You need a connection once to download it. After that it reads offline too.",
+      "bible_load_failed_hint": "Check your connection and try again. Whatever you downloaded is still available.",
+      "available_offline": "Available offline on this device:",
+      "retry": "Try again"
     },
     "nav": {
       "logo_label": "RoBible",
@@ -934,7 +939,11 @@
       "versions_title": "Bible versions",
       "versions_hint": "Choose which versions appear in the top selector, when comparing and when projecting. Without an account you get the usual four.",
       "versions_reading": "It's the version you're reading right now. Switch first.",
-      "versions_last": "At least one has to stay on."
+      "versions_last": "At least one has to stay on.",
+      "versions_offline": "Available offline",
+      "versions_offline_partial": "Incomplete download",
+      "versions_storage": "Storage used",
+      "versions_storage_protected": "protected from eviction"
     },
     "memorize": {
       "eyebrow": "Practice",

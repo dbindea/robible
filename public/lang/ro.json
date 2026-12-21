@@ -8,7 +8,12 @@
       "invalid_bible_version": "Versiune biblică invalidă.",
       "bible_load_failed": "Nu s-a putut încărca versiunea biblică selectată.",
       "bible_file_hint": "Verifică dacă există fișierele",
-      "and": "și"
+      "and": "și",
+      "bible_not_downloaded": "Această traducere nu este descărcată pe acest dispozitiv.",
+      "bible_not_downloaded_hint": "Ai nevoie de conexiune o singură dată ca să o descarci. După aceea se citește și fără internet.",
+      "bible_load_failed_hint": "Verifică conexiunea și încearcă din nou. Textul descărcat rămâne disponibil.",
+      "available_offline": "Disponibile fără conexiune pe acest dispozitiv:",
+      "retry": "Încearcă din nou"
     },
     "nav": {
       "logo_label": "RoBible",
@@ -934,7 +939,11 @@
       "versions_title": "Versiuni ale Bibliei",
       "versions_hint": "Alege ce versiuni apar în selectorul din bara de sus, la comparare și la proiecție. Fără cont se văd cele patru obișnuite.",
       "versions_reading": "Este versiunea pe care o citești acum. Schimb-o mai întâi.",
-      "versions_last": "Trebuie să rămână cel puțin una activă."
+      "versions_last": "Trebuie să rămână cel puțin una activă.",
+      "versions_offline": "Disponibilă fără conexiune",
+      "versions_offline_partial": "Descărcare incompletă",
+      "versions_storage": "Spațiu folosit",
+      "versions_storage_protected": "protejat de ștergere"
     },
     "memorize": {
       "eyebrow": "Exercițiu",
