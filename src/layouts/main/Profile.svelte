@@ -11,7 +11,7 @@
    * iniciado sesión. El trabajo de posicionamiento vive en `/predici`, `/teme`
    * y la landing, que sí son públicas.
    */
-  import { onMount } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { _ } from '../../services/i18n.service';
   import { applySeoMetadata } from '../../services/seo.service';
   import { getBibleVersionConfigOrDefault, selectedBibleVersion } from '../../store/stores';
@@ -32,6 +32,12 @@
   import { memorizeStore } from '../../store/memorizeStore';
   import { sermonsStore } from '../../store/sermonsStore';
   import Icon from '../../components/Icon.svelte';
+  import {
+    COMPLETA,
+    PARCIAL,
+    estadoDeVersiones,
+    estadoDelAlmacenamiento,
+  } from '../../services/offline-availability.service';
 
   export let bible = [];
   export let map = {};
@@ -40,6 +46,26 @@
   let ultimaLectura = null;
   let avisoDiario = true;
   let cambiandoTipo = false;
+
+  // ── Qué Biblias están descargadas en ESTE dispositivo ──────────────────────
+  //
+  // Es lo que el propietario quería poder mirar antes de salir de casa: la
+  // tarjeta enseñaba siete interruptores y ninguno decía si el fichero estaba
+  // en el aparato. En la iglesia, sin cobertura, se descubría cuál tenía cuando
+  // una de ellas no abría.
+  //
+  // Se lee UNA vez en `onMount` y al volver la conexión, no en un bloque
+  // reactivo: consultar la Cache API en cada repintado sería una petición por
+  // tecla, y el dato sólo cambia cuando se descarga algo.
+  let descargadas = {};
+  let almacenamiento = null;
+
+  const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
+
+  const revisarDescargas = async () => {
+    descargadas = await estadoDeVersiones(BIBLE_VERSIONS.filter((v) => v.available).map((v) => v.value));
+    almacenamiento = await estadoDelAlmacenamiento();
+  };
 
   // ── Datos personales (opcionales, schema_version 13) ─────────────────────
   // Se leen UNA vez de `$currentUser` en `onMount`, no en un bloque reactivo:
@@ -395,6 +421,11 @@
     avisoDiario = isEnabled();
     ultimaLectura = getLastRead();
     versetulZilei = await getTodayVerse();
+
+    // No se espera a esto: que la tarjeta tarde un instante en marcar cuáles
+    // están descargadas no puede retrasar el resto del perfil.
+    revisarDescargas();
+    window.addEventListener('online', revisarDescargas);
     cuenta = {
       nickname: $currentUser?.nickname || '',
       email: $currentUser?.email || '',
@@ -428,6 +459,14 @@
           if (Number.isInteger(hora)) pushHora = hora;
         });
     }
+  });
+
+  // El `onMount` de arriba es `async`, así que lo que devuelva NO cuenta como
+  // limpieza: Svelte sólo trata el retorno como destructor cuando el callback es
+  // síncrono. Sin este `onDestroy`, cada visita al perfil dejaba un listener de
+  // `online` más colgado del `window`.
+  onDestroy(() => {
+    if (typeof window !== 'undefined') window.removeEventListener('online', revisarDescargas);
   });
 </script>
 
@@ -649,6 +688,23 @@
                 <span class="version__texto">
                   <span class="version__nombre">{v.bibleName}</span>
                   <span class="version__idioma">{v.label}</span>
+                  <!--
+                    La marca es POSITIVA y nada más: se enseña cuando consta que
+                    está descargada, y no se enseña nada cuando no se sabe. Al
+                    revés mentiría en la primera visita, antes de que el service
+                    worker se instale, donde `caches` todavía no dice nada — y
+                    también en contexto no seguro, donde no existe.
+                  -->
+                  {#if descargadas[v.value] === COMPLETA}
+                    <span class="version__offline">
+                      <Icon name="check" />
+                      {$_('app.profile.versions_offline')}
+                    </span>
+                  {:else if descargadas[v.value] === PARCIAL}
+                    <span class="version__offline version__offline--parcial">
+                      {$_('app.profile.versions_offline_partial')}
+                    </span>
+                  {/if}
                 </span>
                 <span class="version__interruptor" aria-hidden="true"></span>
               </button>
@@ -656,6 +712,20 @@
           {/each}
         </ul>
 
+        <!--
+          Cuánto ocupa y si está protegida. Es la diferencia entre «creo que la
+          tengo» y un dato: `persistido` en false significa que el navegador
+          puede vaciarla cuando falte espacio, y en la iglesia eso es
+          indistinguible de un fallo de la aplicación.
+        -->
+        {#if almacenamiento}
+          <p class="versiones__espacio">
+            {$_('app.profile.versions_storage')}: {mb(almacenamiento.usados)}
+            {#if almacenamiento.persistido}
+              · {$_('app.profile.versions_storage_protected')}
+            {/if}
+          </p>
+        {/if}
       </article>
 
       <!-- ── Tipo de cuenta ─────────────────────────────────────────── -->
@@ -1231,6 +1301,36 @@
   }
 
   .version__idioma {
+    color: var(--color-ink-soft);
+    font-size: 0.75rem;
+  }
+
+  // «Disponible sin conexión». Verde porque es el color de lo que está en
+  // marcha (trampa 16) y porque aquí significa exactamente eso: el fichero ya
+  // está en el aparato. El tamaño del icono se fija con `--icon-size` en el
+  // contenedor, nunca con una regla sobre el `svg`, que el scoping de Svelte no
+  // alcanza (trampa 28).
+  .version__offline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.15rem;
+    color: var(--color-success);
+    font-size: 0.7rem;
+    font-weight: 600;
+    --icon-size: 0.85rem;
+  }
+
+  // Media descarga no es una descarga: falta el mapa de libros o falta el
+  // texto, y abrirla acabaría en la pantalla de error. Se avisa con la tinta
+  // normal y sin icono, para que no se confunda con la marca de arriba.
+  .version__offline--parcial {
+    color: var(--color-ink-soft);
+    font-weight: 500;
+  }
+
+  .versiones__espacio {
+    margin: 0.75rem 0 0;
     color: var(--color-ink-soft);
     font-size: 0.75rem;
   }

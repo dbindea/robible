@@ -3,6 +3,7 @@ import { mount } from 'svelte';
 import { tokenStore } from './services/apiClient';
 import { getActive as getActivePulpit } from './services/sermon-pulpit.service';
 import { iniciarResincronizacion } from './services/resync.service';
+import { estaInstalada } from './services/pwa-install.service';
 
 // Limpiar el contenido pre-rendered (SEO) antes de montar la SPA
 // para que no se vea duplicado (seo-prerender + vista SPA).
@@ -39,7 +40,28 @@ if (typeof window !== 'undefined' && window.location.pathname === '/' && !window
     window.history.replaceState(null, '', `/predicile-mele/${encodeURIComponent(enElPulpito)}/amvon`);
   } else {
     const user = tokenStore.getUser();
-    if (!user) {
+
+    // ── Ni instalada ni sin red ────────────────────────────────────────────
+    //
+    // La portada es para quien llega de fuera y todavía no sabe qué es esto.
+    // Quien ya instaló la aplicación no es ese visitante: tocando el icono
+    // quiere LEER. Y `start_url` es "/", así que sin esta guarda el gesto
+    // exacto que describe el propietario —PWA instalada, móvil en avión,
+    // iglesia sin cobertura— aterrizaba en la página comercial, con la sección
+    // de predicaciones vacía porque su petición falla, y había que buscar el
+    // botón de «empezar a leer» para llegar a la Biblia.
+    //
+    // Sin red se salta igual aunque no esté instalada: una landing sin conexión
+    // no puede hacer nada de lo que ofrece.
+    //
+    // Ojo: `display_override` del manifiesto incluye `minimal-ui`, donde
+    // `(display-mode: standalone)` NO casa, así que `estaInstalada()` da falsos
+    // negativos en esa configuración. La guarda cubre el caso normal; quien
+    // caiga en el hueco ve la portada, que es lo que veía antes.
+    const instalada = estaInstalada();
+    const sinRed = navigator.onLine === false;
+
+    if (!user && !instalada && !sinRed) {
       window.history.replaceState(null, '', '/landing');
     }
   }
@@ -111,6 +133,27 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
     hadController = true;
   });
+
+  // ── Pedir que el navegador NO desaloje la copia descargada ────────────────
+  //
+  // No se pedía en ningún sitio (grep de `navigator.storage` sobre todo el repo:
+  // cero). Medido en Chrome, `navigator.storage.persisted()` devolvía `false`,
+  // así que los ~9,8 MB de Biblia están en el cubo que el navegador vacía
+  // primero cuando falta espacio: «ya la descargué hace unos días» puede dejar
+  // de ser cierto sin que nada lo diga, y en la iglesia es indistinguible de un
+  // fallo de la aplicación.
+  //
+  // En una PWA instalada, Chromium lo concede sin ningún diálogo. En Safari de
+  // iOS no se concede por esta vía: allí lo que protege la cuota es tener la
+  // aplicación añadida a la pantalla de inicio. O sea que esto es una mejora
+  // barata, no una garantía — y por eso «Mi cuenta» enseña además si está
+  // concedido, para que el dato se pueda mirar en vez de suponerlo.
+  if (navigator.storage?.persist) {
+    navigator.storage
+      .persisted()
+      .then((ya) => (ya ? true : navigator.storage.persist()))
+      .catch(() => {});
+  }
 
   window.addEventListener('load', () => {
     navigator.serviceWorker

@@ -26,6 +26,11 @@
     compareWithVersion,
     immersiveMode,
   } from './store/stores';
+  import { versionesActivas } from './store/bibleVersionsStore';
+  import {
+    estaDisponibleSinConexion,
+    versionesDisponiblesSinConexion,
+  } from './services/offline-availability.service';
   // ── Carga síncrona del locale inicial (antes del primer render) ──
   // El .then() se ejecuta en el mismo tick del browser, antes de que el
   // usuario vea nada. Esto evita el "locale errado → luego corrige" que
@@ -39,6 +44,11 @@
   let isBibleLoading = true;
   let bibleLoadError = '';
   let failedBibleVersion = '';
+  // Las versiones que SÍ se pueden leer ahora mismo, para ofrecerlas cuando la
+  // elegida no está descargada. Sin esto, la pantalla de error era un callejón
+  // sin salida: decía «versión inválida», mandaba a mirar ficheros de
+  // `public/data/` y no ofrecía ninguna de las que el usuario sí tenía.
+  let versionesParaOfrecer = [];
   let map = {},
     bible = [];
 
@@ -102,6 +112,7 @@
     isBibleLoading = true;
     bibleLoadError = '';
     failedBibleVersion = '';
+    versionesParaOfrecer = [];
     map = {};
     bible = [];
 
@@ -110,6 +121,42 @@
       bibleLoadError = 'app.errors.invalid_bible_version';
       failedBibleVersion = version;
       return;
+    }
+
+    // Ya la tenemos en memoria: ni red ni parseo.
+    //
+    // `bibleCache` se escribía y NO SE LEÍA NUNCA (sólo lo hacía
+    // `loadCompareVersion`). Ir y volver entre dos versiones repetía la lectura
+    // de caché y el `JSON.parse` de 4 MB, y lo peor: un fallo al cargar la nueva
+    // se llevaba por delante la que estaba en pantalla, aunque siguiera entera
+    // aquí mismo.
+    const enMemoria = bibleCache[version];
+    if (enMemoria) {
+      map = enMemoria.map;
+      bible = enMemoria.bible;
+      isBibleLoading = false;
+      return;
+    }
+
+    // Sin conexión y sin esta versión descargada: se dice en el acto en vez de
+    // dejar al usuario mirando «Se încarcă...» mientras un fetch espera a una
+    // red que no va a contestar. Es lo que convierte el callejón sin salida en
+    // una pantalla con una salida (ver `versionesParaOfrecer`).
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      const disponible = await estaDisponibleSinConexion(version);
+
+      if (requestId !== bibleLoadRequestId) return;
+
+      if (!disponible) {
+        versionesParaOfrecer = await versionesDisponiblesSinConexion(
+          $versionesActivas.filter((v) => v !== version),
+        );
+        if (requestId !== bibleLoadRequestId) return;
+        isBibleLoading = false;
+        bibleLoadError = 'app.errors.bible_not_downloaded';
+        failedBibleVersion = version;
+        return;
+      }
     }
 
     try {
@@ -144,7 +191,24 @@
       }
 
       console.error(error);
-      bibleLoadError = 'app.errors.bible_load_failed';
+
+      // Con red, un fallo aquí puede ser muchas cosas; sin la versión
+      // descargada es casi siempre que no está. Se ofrecen las que sí, que es
+      // lo único accionable desde una pantalla de error.
+      //
+      // Los dos `await` obligan a volver a comprobar `requestId`: entre medias
+      // puede haber arrancado otra carga, y pisarle el error sería justo la
+      // carrera que las guardas de este fichero existen para impedir
+      // (trampa 8 de CLAUDE.md).
+      const descargada = await estaDisponibleSinConexion(version);
+      const alternativas = await versionesDisponiblesSinConexion($versionesActivas.filter((v) => v !== version));
+
+      if (requestId !== bibleLoadRequestId) {
+        return;
+      }
+
+      bibleLoadError = descargada ? 'app.errors.bible_load_failed' : 'app.errors.bible_not_downloaded';
+      versionesParaOfrecer = alternativas;
       failedBibleVersion = version;
     } finally {
       if (requestId === bibleLoadRequestId) {
@@ -262,14 +326,58 @@
       {/if}
 
       {#if bibleLoadError}
+        <!--
+          El `<h1>` pintaba la clave FIJA `app.errors.invalid_bible_version`,
+          así que una Biblia que no estaba descargada se anunciaba como «versión
+          inválida» — que es mentira, la versión es correcta— y el párrafo
+          mandaba a comprobar ficheros de `public/data/`. Medido palabra por
+          palabra en un navegador en modo avión: eso es lo que leía alguien en
+          una iglesia sin cobertura, sin nada que pulsar y con la otra Biblia
+          descargada a su lado.
+        -->
         <section class="load-error" role="alert">
-          <h1>{$_('app.errors.invalid_bible_version')}</h1>
-          <p>
-            {$_('app.errors.bible_file_hint')}
-            <code>public/data/{failedBibleVersion}/bible.map.json</code>
-            {$_('app.errors.and')}
-            <code>public/data/{failedBibleVersion}/bible.json</code>.
-          </p>
+          <h1>{$_(bibleLoadError)}</h1>
+
+          {#if bibleLoadError === 'app.errors.bible_not_downloaded'}
+            <p>{$_('app.errors.bible_not_downloaded_hint')}</p>
+
+            {#if versionesParaOfrecer.length}
+              <p class="load-error__lead">{$_('app.errors.available_offline')}</p>
+              <ul class="load-error__versiones">
+                {#each versionesParaOfrecer as version (version)}
+                  {@const config = getBibleVersionConfigOrDefault(version)}
+                  <li>
+                    <button type="button" class="load-error__version" on:click={() => selectedBibleVersion.set(version)}>
+                      <span class="load-error__code">{config.code}</span>
+                      {config.bibleName}
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+
+            <button type="button" class="load-error__reintentar" on:click={() => loadBibleVersion(failedBibleVersion)}>
+              {$_('app.errors.retry')}
+            </button>
+          {:else}
+            <p>{$_('app.errors.bible_load_failed_hint')}</p>
+            <button type="button" class="load-error__reintentar" on:click={() => loadBibleVersion(failedBibleVersion)}>
+              {$_('app.errors.retry')}
+            </button>
+          {/if}
+
+          <!--
+            Las rutas del repositorio sólo en desarrollo: a un usuario no le
+            dicen nada y a quien desarrolla le ahorran el viaje.
+          -->
+          {#if import.meta.env.DEV}
+            <p class="load-error__dev">
+              {$_('app.errors.bible_file_hint')}
+              <code>public/data/{failedBibleVersion}/bible.map.json</code>
+              {$_('app.errors.and')}
+              <code>public/data/{failedBibleVersion}/bible.json</code>.
+            </p>
+          {/if}
         </section>
       {:else if isBibleLoading || !Object.keys(map).length}
         <p class="loading" role="status">{$_('app.loading')}</p>
@@ -345,5 +453,67 @@
     border-radius: 0.2rem;
     background-color: var(--color-white);
     padding: 0.1rem 0.25rem;
+  }
+
+  .load-error__lead {
+    margin-top: 1rem;
+    font-weight: 600;
+  }
+
+  .load-error__versiones {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  /* Objetivo táctil de 24 px como mínimo (WCAG 2.5.8, trampa 53): esto se pulsa
+     en una iglesia, de pie y con prisa. */
+  .load-error__version,
+  .load-error__reintentar {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--color-line);
+    border-radius: 0.5rem;
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+  }
+
+  .load-error__version:hover,
+  .load-error__reintentar:hover {
+    background-color: var(--wash-hover);
+  }
+
+  .load-error__reintentar {
+    margin-top: 1rem;
+    /* El acento como FONDO bajo texto va con el token de relleno, no con
+       `--color-accent`: ese da 3.30:1 con blanco y AA pide 4.5:1 (trampa 15). */
+    border-color: transparent;
+    background-color: var(--color-accent-solid);
+    color: var(--color-on-primary);
+  }
+
+  .load-error__reintentar:hover {
+    background-color: var(--color-accent-solid-hover);
+  }
+
+  .load-error__code {
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    color: var(--color-accent-ink);
+  }
+
+  .load-error__dev {
+    margin-top: 1.5rem;
+    font-size: 0.875rem;
+    opacity: 0.7;
   }
 </style>
