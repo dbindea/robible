@@ -58,15 +58,14 @@ compatibility_flags = ["nodejs_compat"]
 # con `wrangler versions upload`. Acuérdate de devolverlo a `false` después.
 workers_dev = false
 
-# ── EL CAMBIO DE DOMINIO ─────────────────────────────────────────────────────
+# ── EL CAMBIO DE DOMINIO — HECHO el 21 dic 2026 ──────────────────────────────
 #
-# Descomentar estos dos bloques y `npx wrangler deploy` es lo que hace que
-# `robible.com` lo sirva este Worker en vez de Netlify. Y borrarlos y volver a
-# desplegar es lo que lo deshace: el DNS no se toca en ningún momento, porque la
-# zona ya está en Cloudflare y una ruta de Worker intercepta la petición ANTES
-# de que salga hacia el origen.
+# Estas dos rutas son lo que hace que `robible.com` lo sirva este Worker en vez
+# de Netlify. Borrarlas y volver a desplegar es lo que lo deshace: el DNS no se
+# toca en ningún momento, porque la zona ya está en Cloudflare y una ruta de
+# Worker intercepta la petición ANTES de que salga hacia el origen.
 #
-# Las dos, no una: el 21 dic 2026 `www.robible.com` también respondía desde
+# Las dos, no una: ese mismo día `www.robible.com` también respondía desde
 # Netlify (medido: 503 con `x-nf-request-id`), así que dejar fuera el `www`
 # dejaría media migración.
 #
@@ -75,13 +74,17 @@ workers_dev = false
 # `robible.com` sigue siendo `robible.com`. Nadie pierde la Biblia que tenía
 # descargada, ni al ir ni al volver.
 #
-# [[routes]]
-# pattern = "robible.com/*"
-# zone_name = "robible.com"
-#
-# [[routes]]
-# pattern = "www.robible.com/*"
-# zone_name = "robible.com"
+# OJO al desplegar desde otra rama: wrangler sincroniza las rutas con lo que
+# diga ESTE fichero, así que un despliegue hecho desde un árbol donde sigan
+# comentadas las RETIRA y el sitio vuelve a Netlify sin que nadie lo pida.
+
+[[routes]]
+pattern = "robible.com/*"
+zone_name = "robible.com"
+
+[[routes]]
+pattern = "www.robible.com/*"
+zone_name = "robible.com"
 
 [assets]
 directory = "../../dist"
