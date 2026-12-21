@@ -32,6 +32,25 @@ const DATA_DIRECTORIES = [
   path.resolve(process.env.LAMBDA_TASK_ROOT || process.cwd(), 'public', 'data'),
 ];
 
+// ── De dónde salen los datos bíblicos, que depende del alojamiento ───────────
+//
+// En Netlify salen del disco: `included_files = ["public/data/**"]` los mete en
+// el paquete de la función. En Cloudflare Workers NO HAY sistema de ficheros,
+// así que el Worker del sitio inyecta aquí un lector que pide el mismo JSON al
+// binding de assets (`env.ASSETS.fetch`).
+//
+// Se hace con un setter y no con un parámetro porque el cuerpo de esta función
+// es común a los dos alojamientos: así no hay dos copias que mantener. Es lo
+// contrario de la trampa 52, donde se duplica porque no se puede importar;
+// aquí sí se puede, y durante la transición los dos alojamientos sirven esto
+// mismo sin divergir.
+let lectorDeDatos = null;
+
+/** @param {(rutaRelativa: string) => Promise<unknown>} fn */
+export const usarLectorDeDatos = (fn) => {
+  lectorDeDatos = fn;
+};
+
 // ── Lista blanca de versículos indexables ───────────────────────────────────
 //
 // Se construye una sola vez por contenedor, no en cada invocación: son ~400
@@ -48,12 +67,22 @@ async function cargarIndiceIndexables() {
   if (indiceIndexables) return indiceIndexables;
   let diarios = [];
   try {
-    for (const dataDirectory of [...new Set(DATA_DIRECTORIES)]) {
-      try {
-        const crudo = JSON.parse(await readFile(path.join(dataDirectory, 'daily-verses.json'), 'utf8'));
-        diarios = Array.isArray(crudo?.verses) ? crudo.verses : [];
-        break;
-      } catch { /* se prueba el siguiente directorio */ }
+    // El TERCER `readFile` del fichero, y el que se queda atrás si sólo se mira
+    // `readJsonFromDataDirectory`. Al migrar no revienta —va en doble `try` y
+    // cae a la lista curada—, pero sin él `combinarIndexables` se queda sin los
+    // versículos del día y esas páginas pasan de `index, follow` a `noindex`
+    // sin dar ningún error.
+    if (lectorDeDatos) {
+      const crudo = await lectorDeDatos('daily-verses.json');
+      diarios = Array.isArray(crudo?.verses) ? crudo.verses : [];
+    } else {
+      for (const dataDirectory of [...new Set(DATA_DIRECTORIES)]) {
+        try {
+          const crudo = JSON.parse(await readFile(path.join(dataDirectory, 'daily-verses.json'), 'utf8'));
+          diarios = Array.isArray(crudo?.verses) ? crudo.verses : [];
+          break;
+        } catch { /* se prueba el siguiente directorio */ }
+      }
     }
   } catch { /* nos quedamos con la lista curada */ }
   indiceIndexables = crearIndice(combinarIndexables(diarios));
@@ -84,6 +113,10 @@ function truncateText(text = '', maxLength = 180) {
 }
 
 async function readJsonFromDataDirectory(version, fileName) {
+  if (lectorDeDatos) {
+    return lectorDeDatos(version ? `${version}/${fileName}` : fileName);
+  }
+
   const errors = [];
 
   for (const dataDirectory of [...new Set(DATA_DIRECTORIES)]) {

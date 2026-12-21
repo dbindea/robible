@@ -9,7 +9,19 @@ export default [
     // tirar, pero mientras está en el árbol su bundle UMD daba tres errores de
     // `no-undef` — es decir, seguir las instrucciones del script rompía la
     // regla de «lint en 0 errores» hasta acordarse de borrar el directorio.
-    ignores: ['dist/**', 'node_modules/**', 'public/build/**', 'workers/*/node_modules/**', '.tmp-icons/**'],
+    // `workers/*/.wrangler/**` es lo que deja `wrangler dev` y `wrangler
+    // deploy`: el bundle empaquetado del Worker más sus facades de middleware.
+    // Es código generado, ya está en `.gitignore`, y sin ignorarlo aquí un
+    // `npm run dev` del Worker deja `npm run lint` con veinte errores que no son
+    // de nadie — la misma trampa que `.tmp-icons/`.
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'public/build/**',
+      'workers/*/node_modules/**',
+      'workers/*/.wrangler/**',
+      '.tmp-icons/**',
+    ],
   },
   js.configs.recommended,
   ...svelte.configs['flat/recommended'],

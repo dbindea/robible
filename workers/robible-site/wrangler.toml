@@ -1,0 +1,117 @@
+# ═══════════════════════════════════════════════════════════════════════════
+# RoBible — el sitio, servido desde Cloudflare Workers con Static Assets
+#
+# El porqué de esta migración, en una frase: el 21 dic 2026, con la cuota de
+# FUNCIONES de Netlify agotada, `robible.com` devolvía
+# `503 {"error":"usage_exceeded"}` en TODO — la portada, las páginas de
+# capítulo, el bundle con hash, el manifiesto, las siete Biblias y hasta
+# `/sw.js`. Agotar la cuota de funciones no deshabilita las funciones: suspende
+# el sitio entero, y un visitante nuevo no puede ni empezar a descargar nada.
+#
+# En Cloudflare, «requests to static assets are free and unlimited»
+# (developers.cloudflare.com/workers/static-assets/billing-and-limitations), así
+# que si algún día se agotan las 100.000 peticiones diarias del Worker, lo que
+# se cae son las seis rutas de metadatos para compartir — y NADA más. La
+# portada, los 5.020 capítulos pregenerados, las Biblias, el bundle y el service
+# worker se siguen sirviendo.
+#
+# Los números del plan gratuito, verificados en
+# developers.cloudflare.com/workers/platform/limits:
+#   - Ficheros por versión: 20.000.  `dist/` tiene 5.212.
+#   - Tamaño por fichero: 25 MiB.    El mayor es una Biblia de 4,11 MB.
+#   - Peticiones: 100.000/día POR CUENTA, no por Worker — se comparten con
+#     `robible-api`, que ya vive en esta misma cuenta.
+#   - CPU: 10 ms por invocación. Es el único límite del mismo orden que algo que
+#     este repo hace: `verse-meta` y `og-image` parsean los 4,11 MB de
+#     `bible.json`. Ver el comentario de `src/index.js`.
+# ═══════════════════════════════════════════════════════════════════════════
+
+name = "robible-site"
+main = "src/index.js"
+# La misma que `robible-api`. No se pone una más reciente a propósito: el
+# binario de wrangler instalado (4.127.0) sólo admite hasta `2026-09-02`, y una
+# fecha por delante hace que el runtime ni arranque — «This Worker requires
+# compatibility date […] but the newest date supported by this server binary
+# is…». Subirla exige subir wrangler primero.
+compatibility_date = "2026-09-01"
+# `nodejs_compat` porque las funciones importan `node:fs/promises` y `node:path`
+# en su camino de Netlify. Aquí ese camino no se ejecuta nunca —el Worker
+# inyecta un lector que usa el binding de assets, ver `usarLectorDeDatos`— pero
+# el import sí tiene que resolver al empaquetar.
+compatibility_flags = ["nodejs_compat"]
+
+# ── workers.dev APAGADO ──────────────────────────────────────────────────────
+#
+# `robible-site.<cuenta>.workers.dev` sería el gemelo exacto del agujero que
+# `netlify.toml` cierra con un 301 absoluto desde `robible.netlify.app`: un
+# segundo nombre público, sin las reglas WAF de la zona, desde el que un
+# rastreador puede caminar las URL de versículo gastando invocaciones.
+#
+# En Cloudflare no se puede cerrar con un redirect —`_redirects` no admite
+# reglas por dominio— así que se cierra no publicándolo. Y tiene que estar AQUÍ:
+# desactivarlo sólo en el panel no vale, porque wrangler lo vuelve a habilitar
+# en el siguiente despliegue.
+#
+# PARA PROBAR sin tocar el dominio: ponlo en `true`, `npx wrangler deploy`, y
+# queda en `https://robible-site.robible.workers.dev`. Comprobado el 21 dic 2026
+# así — con `false` NO se genera ninguna URL de previsualización, ni siquiera
+# con `wrangler versions upload`. Acuérdate de devolverlo a `false` después.
+workers_dev = false
+
+# ── EL CAMBIO DE DOMINIO ─────────────────────────────────────────────────────
+#
+# Descomentar estos dos bloques y `npx wrangler deploy` es lo que hace que
+# `robible.com` lo sirva este Worker en vez de Netlify. Y borrarlos y volver a
+# desplegar es lo que lo deshace: el DNS no se toca en ningún momento, porque la
+# zona ya está en Cloudflare y una ruta de Worker intercepta la petición ANTES
+# de que salga hacia el origen.
+#
+# Las dos, no una: el 21 dic 2026 `www.robible.com` también respondía desde
+# Netlify (medido: 503 con `x-nf-request-id`), así que dejar fuera el `www`
+# dejaría media migración.
+#
+# Lo que NO se pierde al migrar: la caché del service worker, `localStorage`,
+# IndexedDB y el registro del propio service worker cuelgan del ORIGEN, y
+# `robible.com` sigue siendo `robible.com`. Nadie pierde la Biblia que tenía
+# descargada, ni al ir ni al volver.
+#
+# [[routes]]
+# pattern = "robible.com/*"
+# zone_name = "robible.com"
+#
+# [[routes]]
+# pattern = "www.robible.com/*"
+# zone_name = "robible.com"
+
+[assets]
+directory = "../../dist"
+binding = "ASSETS"
+
+# `html_handling` se queda en su valor por defecto, `auto-trailing-slash`, y eso
+# es lo que hace que LEER UN CAPÍTULO NO EJECUTE NINGUNA FUNCIÓN:
+# `scripts/generate-seo.mjs` emite `dist/biblia/vdc/ioan/3.html` y la tabla de
+# la documentación dice `/file` → 200 sirviendo `/dist/file.html`. Ponerlo en
+# `force-trailing-slash` devolvería 404 en las 5.020 páginas de libro y
+# capítulo, y con ellas se iría todo el posicionamiento del sitio.
+#
+# `not_found_handling` también se queda por defecto (`none`): lo que no case con
+# un fichero entra en el Worker, que decide si es una ruta de metadatos o si hay
+# que devolver el casco de la aplicación.
+#
+# Y NO se pone `run_worker_first`. Es lo que recomienda el ejemplo oficial de
+# SPA, y en plan gratuito es justo lo que no se quiere: la documentación avisa
+# de que las peticiones que casen con esos patrones «will receive a 429 (Too
+# Many Requests) response instead of falling back to static asset serving» al
+# agotar la cuota. O sea, el 503 de Netlify con otro número, habiendo migrado
+# para evitarlo.
+
+# ── La API no se toca ────────────────────────────────────────────────────────
+#
+# `robible-api` sigue siendo su propio Worker con su D1, su cron y sus
+# limitadores. Las cuatro funciones que hablan con ella lo seguirán haciendo por
+# `fetch` a `https://robible-api.robible.workers.dev`, como hoy. Un *service
+# binding* ahorraría el salto de red, pero la documentación de precios dice que
+# en una llamada por binding «the CPU time of both Workers is billed», y en plan
+# gratuito lo que aprieta es el tope de 10 ms POR INVOCACIÓN: habría que medir
+# si la CPU del worker de la API cabe dentro del presupuesto de éste antes de
+# juntarlos. Queda apuntado, no hecho.
