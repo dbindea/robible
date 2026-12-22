@@ -19,9 +19,14 @@ on:
 
 # Si se empuja otra vez al mismo PR, la ejecución anterior se cancela: no tiene
 # sentido esperar el resultado de un commit que ya está superado.
+#
+# Pero en `master` NO se cancela, y eso es deliberado desde que esta misma
+# ejecución despliega: la cancelación se aplica a la ejecución ENTERA, así que
+# un segundo push mataría un `wrangler deploy` a mitad de subir cinco mil
+# ficheros. Lo que cuesta es esperar a la anterior, que es lo correcto.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verificar:
@@ -54,3 +59,157 @@ jobs:
       # el despliegue y donde un fallo no se vería hasta producción.
       - name: Build
         run: npm run build
+
+  # ── Despliegue a producción ─────────────────────────────────────────────────
+  #
+  # Existe desde el 21 dic 2026, con la migración a Cloudflare. Hasta entonces
+  # publicaba Netlify solo al mergear a `master`; al migrar, eso se perdió y
+  # mergear dejó de publicar nada sin que ningún aviso lo dijera.
+  #
+  # Se automatiza, y no se deja a mano, por lo que costó el despliegue manual el
+  # primer día: se subió un bundle compilado con el `.env.local` de la máquina,
+  # apuntando a 127.0.0.1:8787, y nadie lo vio porque leer la Biblia funciona
+  # igual de bien (trampa 111). Un runner parte siempre de un checkout limpio y
+  # sin `.env.local`, que es exactamente la condición que se perdió al dejar
+  # Netlify.
+  desplegar:
+    name: Desplegar a robible.com
+    runs-on: ubuntu-latest
+
+    # Sólo al empujar a `master`, nunca desde un PR: un PR puede venir con
+    # cualquier cosa dentro, `wrangler.toml` incluido, y ese fichero es el
+    # interruptor del dominio.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+
+    # Y sólo si lint, tests y build han pasado. Un despliegue que se salta las
+    # comprobaciones es peor que uno manual, porque va más rápido.
+    needs: verificar
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+
+      # `dist/` es lo que sube el binding de assets (`directory = "../../dist"`).
+      # Aquí es donde `.env.production` hace su trabajo: sin él, Vite heredaría
+      # el `.env.local` de la máquina, y en un runner ese fichero no existe, así
+      # que `USE_BACKEND` saldría en false y la aplicación entera iría sin
+      # servidor. Es el mismo fallo por el otro extremo.
+      - name: Build
+        run: npm run build
+
+      # ── Dos guardas antes de tocar producción ────────────────────────────
+      #
+      # Las dos comprueban el ARTEFACTO, no la configuración: un test puede
+      # decir que `.env.production` está bien y aun así salir un bundle malo por
+      # un camino que nadie previó. Lo que se sube es lo que hay que mirar.
+      - name: El bundle no puede apuntar a un localhost
+        run: |
+          if grep -lF '127.0.0.1' dist/assets/*.js; then
+            echo "::error::El bundle apunta a un localhost. Es el fallo del 21 dic 2026: no se despliega."
+            exit 1
+          fi
+          grep -qF 'robible-api.robible.workers.dev' dist/assets/*.js || {
+            echo "::error::El bundle no contiene la URL del backend. Falta VITE_API_BASE_URL."
+            exit 1
+          }
+          echo "Bundle correcto: sin localhost y con la URL del worker."
+
+      # wrangler SINCRONIZA las rutas con lo que diga el fichero del árbol desde
+      # el que se lanza, así que un `wrangler.toml` con las rutas comentadas no
+      # falla: las RETIRA, y el dominio se queda sin nadie que conteste.
+      #
+      # Se comparan VALORES, saltándose los comentarios de verdad. La primera
+      # versión de esta guarda buscaba la subcadena `pattern = "robible.com/*"`
+      # y era inútil: comentar la línea le antepone `# `, la subcadena sigue
+      # estando, y la guarda daba el visto bueno justo en el único caso que
+      # existe para cazar. Se descubrió probándola contra el fichero malo, no
+      # leyéndola.
+      - name: Las rutas del dominio tienen que estar en wrangler.toml
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const esperadas = ["robible.com/*", "www.robible.com/*"];
+            const declaradas = readFileSync("workers/robible-site/wrangler.toml", "utf8")
+              .split(/\r?\n/)
+              .map((l) => l.trim())
+              .filter((l) => !l.startsWith("#"))
+              .map((l) => l.match(/^pattern\s*=\s*"([^"]+)"/)?.[1])
+              .filter(Boolean);
+            const faltan = esperadas.filter((r) => !declaradas.includes(r));
+            if (faltan.length) {
+              for (const r of faltan) console.log(`::error::Falta la ruta ${r} en wrangler.toml. Desplegar la retiraría del dominio.`);
+              process.exit(1);
+            }
+            console.log(`Rutas declaradas: ${declaradas.join(", ")}`);
+          '
+
+      # La versión va clavada a propósito, no en `4`: esto despliega producción
+      # y un cambio de comportamiento en la subida de assets o en la
+      # sincronización de rutas no se puede descubrir en caliente. Subirla es una
+      # decisión, y toca comprobar antes que admite el `compatibility_date` del
+      # `wrangler.toml` (la 4.127.0 no acepta fechas posteriores al 2026-09-02).
+      - name: wrangler deploy
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: workers/robible-site
+          wranglerVersion: '4.127.0'
+
+      # ── Comprobación contra el dominio de verdad ─────────────────────────
+      #
+      # Cierra el bucle que el primer día hubo que cerrar a mano. Mira el HTML
+      # que sirve el dominio, saca de él el bundle y comprueba ese fichero.
+      #
+      # Dos cosas que hay que saber para no romper esta sonda:
+      #   - El User-Agent tiene que parecer un navegador. Hay una regla WAF que
+      #     rechaza con 403 lo que no lleve `Mozilla/`, así que el de Node haría
+      #     parecer que el sitio está caído.
+      #   - Va con `no-cache` para saltarse el borde de Cloudflare, que cachea
+      #     por centro de datos. Aquí no se está midiendo si la caché está
+      #     fresca —para eso esto daría un falso verde, trampa 3— sino si el
+      #     despliegue sirve los bytes correctos.
+      - name: Comprobar robible.com
+        run: |
+          node --input-type=module -e '
+            const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+            const h = { "user-agent": UA, "cache-control": "no-cache" };
+            const fallos = [];
+
+            const res = await fetch("https://robible.com/", { headers: h });
+            if (res.status !== 200) fallos.push(`la portada devuelve ${res.status}`);
+            if (res.headers.get("x-nf-request-id")) fallos.push("la respuesta viene del alojamiento viejo");
+
+            const html = await res.text();
+            if (!html.includes("id=\"app\"")) fallos.push("la portada no trae el casco de la aplicación");
+
+            const bundles = [...html.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]);
+            if (!bundles.length) fallos.push("no se encuentra ningún bundle en el HTML servido");
+
+            for (const b of bundles) {
+              const js = await (await fetch("https://robible.com" + b, { headers: h })).text();
+              if (js.includes("127.0.0.1")) fallos.push(`${b} apunta a un localhost`);
+              if (!js.includes("robible-api.robible.workers.dev")) fallos.push(`${b} no trae la URL del backend`);
+            }
+
+            // Una ruta de capítulo y una de metadatos: la primera la sirve la
+            // capa de assets y la segunda invoca el Worker, así que entre las
+            // dos se comprueban los dos caminos.
+            for (const ruta of ["/biblia/vdc/ioan/3", "/biblia/vdc/ioan/3/16"]) {
+              const r = await fetch("https://robible.com" + ruta, { headers: h });
+              if (r.status !== 200) fallos.push(`${ruta} devuelve ${r.status}`);
+              if (r.headers.get("x-nf-request-id")) fallos.push(`${ruta} viene del alojamiento viejo`);
+            }
+
+            if (fallos.length) {
+              for (const f of fallos) console.log(`::error::${f}`);
+              process.exit(1);
+            }
+            console.log("robible.com responde correctamente y sirve el bundle recién desplegado.");
+          '

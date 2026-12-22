@@ -31,6 +31,18 @@ import path from 'node:path';
 const RAIZ = path.join(import.meta.dirname, '..');
 const sw = readFileSync(path.join(RAIZ, 'public', 'sw.js'), 'utf8');
 
+// La versión de la caché se LEE del service worker, no se escribe aquí.
+//
+// Estuvo escrita a mano en catorce sitios, y como cada cambio de `public/sw.js`
+// obliga a bumpear `CACHE_NAME` (trampa 2), este fichero entero fallaba en cada
+// bump por un motivo que no tiene nada que ver con lo que vigila. Un test que
+// falla por mantenimiento acaba actualizándose a ciegas, que es justo lo que no
+// puede pasar con el único arnés que ejecuta `install` y `activate` de verdad.
+const VERSION_ACTUAL = sw.match(/CACHE_NAME = '(robible-v\d+)'/)?.[1];
+if (!VERSION_ACTUAL) throw new Error('No se encuentra CACHE_NAME en public/sw.js');
+const ACTUAL = VERSION_ACTUAL;
+const ANTERIOR = `robible-v${Number(ACTUAL.slice('robible-v'.length)) - 1}`;
+
 const ORIGEN = 'https://robible.com';
 const claveDe = (peticion) => (typeof peticion === 'string' ? new URL(peticion, ORIGEN).href : peticion.url);
 
@@ -122,7 +134,7 @@ const evento = () => ({ waitUntil: () => {} });
 
 for (const estado of [503, 429, 500, 502]) {
   test(`un ${estado} sirve la copia guardada en vez del error`, async () => {
-    const almacen = crearAlmacen({ 'robible-v45': { '/global.css': new Response('body{}') } });
+    const almacen = crearAlmacen({ [ACTUAL]: { '/global.css': new Response('body{}') } });
     const sw = cargarSW({ almacen, fetch: async () => new Response('Usage exceeded', { status: estado }) });
 
     const r = await sw.networkFirst(evento(), peticion('/global.css'));
@@ -138,7 +150,7 @@ for (const estado of [503, 429, 500, 502]) {
 // fichero y la interfaz entera salía con `app.nav.menu_label` y compañía.
 test('un 503 en /lang/ sirve la traducción guardada, no el error', async () => {
   const buena = { app: { nav: { menu_label: 'Meniu' } } };
-  const almacen = crearAlmacen({ 'robible-v45': { '/lang/ro.json': json(buena) } });
+  const almacen = crearAlmacen({ [ACTUAL]: { '/lang/ro.json': json(buena) } });
   const sw = cargarSW({ almacen, fetch: async () => new Response('Usage exceeded', { status: 503 }) });
 
   // `/lang/*` no va por networkFirst sino por su propio camino (red primero con
@@ -150,7 +162,7 @@ test('un 503 en /lang/ sirve la traducción guardada, no el error', async () => 
 
 test('un 429 en /lang/ tampoco sustituye la traducción guardada', async () => {
   const buena = { app: { nav: { menu_label: 'Meniu' } } };
-  const almacen = crearAlmacen({ 'robible-v45': { '/lang/ro.json': json(buena) } });
+  const almacen = crearAlmacen({ [ACTUAL]: { '/lang/ro.json': json(buena) } });
   const sw = cargarSW({ almacen, fetch: async () => new Response('Too Many Requests', { status: 429 }) });
 
   await sw.traduccionesDeRed(evento(), peticion('/lang/ro.json'));
@@ -161,7 +173,7 @@ test('un 429 en /lang/ tampoco sustituye la traducción guardada', async () => {
 
 for (const ruta of ['/', '/biblia/vdc/ioan/3', '/biblia/vdc/ioan', '/versete/dragoste', '/scroll']) {
   test(`en ${ruta}, un 200 que no es la aplicación no gana a la copia guardada`, async () => {
-    const almacen = crearAlmacen({ 'robible-v45': { '/': html(APP_HTML), [ruta]: html(APP_HTML) } });
+    const almacen = crearAlmacen({ [ACTUAL]: { '/': html(APP_HTML), [ruta]: html(APP_HTML) } });
     const sw = cargarSW({ almacen, fetch: async () => html('<h1>This site has been suspended</h1>') });
 
     const r = await sw.networkFirst(evento(), peticion(ruta, { mode: 'navigate' }));
@@ -179,7 +191,7 @@ for (const ruta of ['/biblia/vdc/ioan/3/16', '/verse/vdc/42/3/16', '/tema/dragos
     const cascara = html(
       '<html><head><script>window.location.replace("/?version=vdc#verse-42-3-16")</script></head><body></body></html>',
     );
-    const almacen = crearAlmacen({ 'robible-v45': { '/': html(APP_HTML) } });
+    const almacen = crearAlmacen({ [ACTUAL]: { '/': html(APP_HTML) } });
     const sw = cargarSW({ almacen, fetch: async () => cascara });
 
     const r = await sw.networkFirst(evento(), peticion(ruta, { mode: 'navigate' }));
@@ -198,7 +210,7 @@ test('un 404 NO cae a la caché: un subrecurso que no existe tiene que decirlo',
 });
 
 test('sin red, una navegación cae al casco; un subrecurso no se disfraza de casco', async () => {
-  const almacen = crearAlmacen({ 'robible-v45': { '/': html(APP_HTML) } });
+  const almacen = crearAlmacen({ [ACTUAL]: { '/': html(APP_HTML) } });
   const sw = cargarSW({ almacen, fetch: async () => { throw new TypeError('offline'); } });
 
   const nav = await sw.networkFirst(evento(), peticion('/biblia/vdc/naum/2', { mode: 'navigate' }));
@@ -208,7 +220,7 @@ test('sin red, una navegación cae al casco; un subrecurso no se disfraza de cas
 });
 
 test('con la red colgada se sirve lo guardado dentro del tope', async () => {
-  const almacen = crearAlmacen({ 'robible-v45': { '/icon.css': new Response('.icon{}') } });
+  const almacen = crearAlmacen({ [ACTUAL]: { '/icon.css': new Response('.icon{}') } });
   const sw = cargarSW({ almacen, fetch: () => new Promise(() => {}) });
 
   const t0 = Date.now();
@@ -230,7 +242,7 @@ test('un 200 con HTML no se guarda como bible.json', async () => {
 });
 
 test('un 200 con HTML no sustituye una traducción buena', async () => {
-  const almacen = crearAlmacen({ 'robible-v45': { '/lang/ro.json': json({ app: { loading: 'Se încarcă...' } }) } });
+  const almacen = crearAlmacen({ [ACTUAL]: { '/lang/ro.json': json({ app: { loading: 'Se încarcă...' } }) } });
   const sw = cargarSW({ almacen, fetch: async () => html('<h1>Site suspended</h1>') });
 
   await sw.putInCache(peticion('/lang/ro.json'), html('<h1>Site suspended</h1>'));
@@ -265,7 +277,7 @@ test('pareceLoPedido distingue por extensión y no estorba a lo demás', () => {
 // ── 3. La instalación no se da por buena si falta lo esencial ───────────────
 
 test('si el alojamiento no devuelve la aplicación, la instalación FALLA', async () => {
-  const almacen = crearAlmacen({ 'robible-v44': { '/data/vdc/bible.json': json(BIBLIA) } });
+  const almacen = crearAlmacen({ [ANTERIOR]: { '/data/vdc/bible.json': json(BIBLIA) } });
   const sw = cargarSW({ almacen, fetch: async () => html('<h1>Site suspended</h1>') });
 
   // Falla por la Biblia, que es lo primero que se pide: lo que importa es que
@@ -330,7 +342,7 @@ test('una Biblia ya descargada no se vuelve a bajar', async () => {
 });
 
 test('install RESCATA las Biblias de una caché versionada anterior, incluidas las que no se precachean', async () => {
-  const almacen = crearAlmacen({ 'robible-v44': {
+  const almacen = crearAlmacen({ [ANTERIOR]: {
     '/data/vdc/bible.json': json(BIBLIA),
     '/data/vdc/bible.map.json': json(MAPA),
     '/data/rvl/bible.json': json(BIBLIA),
@@ -369,8 +381,8 @@ test('install RESCATA las Biblias de una caché versionada anterior, incluidas l
 test('activate borra las cachés versionadas viejas y NADA más', async () => {
   const almacen = crearAlmacen({
     'robible-v30': { '/': html('viejo') },
-    'robible-v44': { '/': html('viejo') },
-    'robible-v45': { '/': html(APP_HTML) },
+    [ANTERIOR]: { '/': html('viejo') },
+    [ACTUAL]: { '/': html(APP_HTML) },
     'robible-datos-v1': { '/data/vdc/bible.json': json(BIBLIA) },
     'robible-proiectie': { '/__robible/projection-blank': new Response('png') },
     'robible-push-prefs': { '/__robible/push-prefs': json({ version: 'vdc' }) },
@@ -380,12 +392,12 @@ test('activate borra las cachés versionadas viejas y NADA más', async () => {
   await sw.disparar('activate');
 
   const quedan = almacen.nombres().sort();
-  assert.deepEqual(quedan, ['robible-datos-v1', 'robible-proiectie', 'robible-push-prefs', 'robible-v45']);
+  assert.deepEqual(quedan, ['robible-datos-v1', 'robible-proiectie', 'robible-push-prefs', ACTUAL].sort());
 });
 
 test('el logotipo que sube la iglesia sobrevive a un despliegue', async () => {
   const almacen = crearAlmacen({
-    'robible-v44': { '/': html('viejo') },
+    [ANTERIOR]: { '/': html('viejo') },
     'robible-proiectie': { '/__robible/projection-blank': new Response('el png de la iglesia') },
   });
   const sw = cargarSW({ almacen, fetch: async () => html(APP_HTML) });

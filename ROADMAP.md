@@ -23,7 +23,7 @@ RoBible es una app web (PWA) de la Biblia con soporte offline, auth multi-device
 - Auth: PBKDF2 + HMAC tokens persistidos en D1 (revocables), TTL 30 días
 
 **Producción:**
-- Frontend: `https://robible.com` (Netlify)
+- Frontend: `https://robible.com` (Cloudflare Workers + Static Assets, desde el 21 dic 2026)
 - Backend: `https://robible-api.robible.workers.dev`
 - CORS: `robible.com`, `www.robible.com`, `robible.app`, `www.robible.app`, `localhost:5173`, `127.0.0.1:5173`
 
