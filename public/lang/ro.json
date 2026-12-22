@@ -440,6 +440,11 @@
       }
     },
     "share": {
+      "own_text_cta": "Scrie textul tău",
+      "own_text": "Textul tău",
+      "own_text_placeholder": "Nu aștepta minunea, fii parte din minune",
+      "own_author": "Semnătura (opțional)",
+      "own_author_placeholder": "Numele tău",
       "eyebrow": "Distribuie",
       "open_action": "Distribuie ca imagine",
       "open_action_reference": "Distribuie {reference} ca imagine",

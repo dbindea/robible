@@ -440,6 +440,11 @@
       }
     },
     "share": {
+      "own_text_cta": "写下你自己的话",
+      "own_text": "你的文字",
+      "own_text_placeholder": "不要等待神迹，成为神迹的一部分",
+      "own_author": "署名（可选）",
+      "own_author_placeholder": "你的名字",
       "eyebrow": "分享",
       "open_action": "以图片分享",
       "open_action_reference": "以图片分享 {reference}",

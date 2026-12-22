@@ -440,6 +440,11 @@
       }
     },
     "share": {
+      "own_text_cta": "Escribe tu propio texto",
+      "own_text": "Tu texto",
+      "own_text_placeholder": "No esperes el milagro, sé parte del milagro",
+      "own_author": "Firma (opcional)",
+      "own_author_placeholder": "Tu nombre",
       "eyebrow": "Compartir",
       "open_action": "Compartir como imagen",
       "open_action_reference": "Compartir {reference} como imagen",

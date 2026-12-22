@@ -888,7 +888,15 @@ const paintBackground = (ctx, bg, w, h) => {
  */
 export const drawVerseImage = (
   canvas,
-  { text, reference, versionName = '', footer = 'robible.com', formatKey = 'story', backgroundKey = 'dawn' },
+  {
+    text,
+    reference,
+    versionName = '',
+    autor = '',
+    footer = 'robible.com',
+    formatKey = 'story',
+    backgroundKey = 'dawn',
+  },
 ) => {
   const format = getFormat(formatKey);
   const bg = getBackground(backgroundKey);
@@ -904,21 +912,41 @@ export const drawVerseImage = (
   const padding = w * 0.11;
   const contentWidth = w - padding * 2;
 
-  // Comillas decorativas arriba del texto.
-  const quoteSize = w * 0.16;
-  ctx.save();
-  ctx.globalAlpha = 0.22;
-  ctx.fillStyle = bg.ink;
-  ctx.font = `700 ${quoteSize}px ${FONT_FAMILY}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText('“', w / 2, h * (format.key === 'story' ? 0.235 : 0.245));
-  ctx.restore();
+  // ── Con referencia o sin ella ──────────────────────────────────────────────
+  //
+  // Desde el 22 dic 2026 esto dibuja también TEXTOS PROPIOS, que no citan a
+  // nadie: «No esperes el milagro sino sé parte del milagro». Sin referencia
+  // quedaban cinco huecos, y cuatro se arreglan no dibujando — pero el quinto
+  // no, y es el que se nota: la banda de abajo seguía RESERVADA. El texto se
+  // apretaba entre 0,27h y 0,72h mientras un cuarto de la imagen quedaba en
+  // blanco debajo, así que un lema corto salía con letra pequeña y medio
+  // cartel vacío. Por eso `textBottom` se deriva de lo que de verdad va debajo.
+  //
+  // Las comillas decorativas también se atan a la referencia: son la señal de
+  // que se está CITANDO. Sobre un lema propio prometen un autor que no existe.
+  const conReferencia = Boolean(String(reference || '').trim());
+  const conFirma = Boolean(String(autor || '').trim());
 
-  // El bloque de texto ocupa la banda central; arriba quedan las comillas y
-  // abajo la referencia y el pie.
-  const textTop = h * (format.key === 'story' ? 0.27 : 0.3);
-  const textBottom = h * (format.key === 'story' ? 0.72 : 0.7);
+  if (conReferencia) {
+    const quoteSize = w * 0.16;
+    ctx.save();
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = bg.ink;
+    ctx.font = `700 ${quoteSize}px ${FONT_FAMILY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('“', w / 2, h * (format.key === 'story' ? 0.235 : 0.245));
+    ctx.restore();
+  }
+
+  // Arriba, lo que ocupen las comillas; abajo, lo que ocupe lo que haya.
+  const textTop = h * (conReferencia ? (format.key === 'story' ? 0.27 : 0.3) : (format.key === 'story' ? 0.2 : 0.22));
+  const bajoElTexto = conReferencia
+    ? (format.key === 'story' ? 0.72 : 0.7)
+    : conFirma
+      ? (format.key === 'story' ? 0.8 : 0.78)
+      : (format.key === 'story' ? 0.87 : 0.84);
+  const textBottom = h * bajoElTexto;
   const maxTextHeight = textBottom - textTop;
 
   const measureAt = (fontSize) => (str) => {
@@ -931,7 +959,12 @@ export const drawVerseImage = (
     text,
     maxWidth: contentWidth,
     maxHeight: maxTextHeight,
-    maxFontSize: Math.round(w * 0.072),
+    // El techo sube sin referencia. El 0,072 está pensado para un versículo,
+    // que son dos o tres frases; un lema propio son ocho palabras, y con ese
+    // techo se quedaba pequeño en mitad de un cartel vacío aunque la banda ya
+    // le dejara sitio. `fitTextBlock` sigue bajando solo si no cabe, así que un
+    // texto propio largo no se rompe: simplemente no llega al techo.
+    maxFontSize: Math.round(w * (conReferencia ? 0.072 : 0.105)),
     minFontSize: Math.round(w * 0.03),
     lineHeightRatio,
     measureAt,
@@ -955,33 +988,50 @@ export const drawVerseImage = (
   }
   ctx.restore();
 
-  // Filete + referencia.
+  // Filete + referencia. El filete se dibujaba SIN condición, así que sin
+  // referencia quedaba una raya corta flotando sola en mitad de la nada.
   const ruleY = textBottom + h * 0.03;
-  ctx.save();
-  ctx.strokeStyle = bg.accent;
-  ctx.globalAlpha = 0.55;
-  ctx.lineWidth = Math.max(2, w * 0.003);
-  ctx.beginPath();
-  ctx.moveTo(w / 2 - w * 0.09, ruleY);
-  ctx.lineTo(w / 2 + w * 0.09, ruleY);
-  ctx.stroke();
-  ctx.restore();
 
-  const refSize = Math.round(w * 0.046);
-  ctx.save();
-  ctx.font = `700 ${refSize}px ${FONT_FAMILY}`;
-  ctx.fillStyle = bg.accent;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(reference, w / 2, ruleY + refSize * 1.55);
+  if (conReferencia) {
+    ctx.save();
+    ctx.strokeStyle = bg.accent;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = Math.max(2, w * 0.003);
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - w * 0.09, ruleY);
+    ctx.lineTo(w / 2 + w * 0.09, ruleY);
+    ctx.stroke();
+    ctx.restore();
 
-  if (versionName) {
-    const versionSize = Math.round(w * 0.028);
-    ctx.font = `italic 400 ${versionSize}px ${FONT_FAMILY}`;
-    ctx.globalAlpha = 0.72;
-    ctx.fillText(versionName, w / 2, ruleY + refSize * 1.55 + versionSize * 1.9);
+    const refSize = Math.round(w * 0.046);
+    ctx.save();
+    ctx.font = `700 ${refSize}px ${FONT_FAMILY}`;
+    ctx.fillStyle = bg.accent;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(reference, w / 2, ruleY + refSize * 1.55);
+
+    if (versionName) {
+      const versionSize = Math.round(w * 0.028);
+      ctx.font = `italic 400 ${versionSize}px ${FONT_FAMILY}`;
+      ctx.globalAlpha = 0.72;
+      ctx.fillText(versionName, w / 2, ruleY + refSize * 1.55 + versionSize * 1.9);
+    }
+    ctx.restore();
+  } else if (conFirma) {
+    // La firma de un texto propio NO lleva filete ni va en el acento: no es una
+    // referencia, es quien lo dice. Más pequeña y en la tinta, para que no
+    // compita con la frase.
+    const firmaSize = Math.round(w * 0.034);
+    ctx.save();
+    ctx.font = `italic 400 ${firmaSize}px ${FONT_FAMILY}`;
+    ctx.fillStyle = bg.ink;
+    ctx.globalAlpha = 0.68;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(`— ${String(autor).trim()}`, w / 2, ruleY + firmaSize * 1.4);
+    ctx.restore();
   }
-  ctx.restore();
 
   // Marca de agua, abajo a la DERECHA.
   //
@@ -1023,7 +1073,15 @@ export const buildFileName = (reference) => {
       .replace(/\p{Diacritic}/gu, '')
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '') || 'versiculo';
-  return `robible-${slug}.png`;
+
+  // Se corta a 40 y por un guion, nunca a mitad de palabra. Con una referencia
+  // («Ioan 3:16») esto no entra nunca; entra desde que se puede sembrar con un
+  // TEXTO PROPIO, que puede ser una frase entera y dejaría un nombre de fichero
+  // de doscientos caracteres en la galería del teléfono.
+  if (slug.length <= 40) return `robible-${slug}.png`;
+  const corto = slug.slice(0, 40);
+  const guion = corto.lastIndexOf('-');
+  return `robible-${guion > 10 ? corto.slice(0, guion) : corto}.png`;
 };
 
 /**
@@ -1032,8 +1090,13 @@ export const buildFileName = (reference) => {
  *
  * @returns {Promise<'shared'|'cancelled'|'downloaded'>}
  */
-export const shareVerseImage = async (blob, { reference, text = '' }) => {
-  const fileName = buildFileName(reference);
+export const shareVerseImage = async (blob, { reference, text = '', contenido = '' }) => {
+  // `text` es lo que acompaña a la imagen en la hoja nativa y `contenido` es lo
+  // que dice la imagen. Son distintos y hacen falta los dos: el nombre del
+  // fichero se siembra con el CONTENIDO, porque sin referencia todos los textos
+  // propios caerían en el mismo `robible-versiculo.png` y se pisarían unos a
+  // otros en la galería del teléfono.
+  const fileName = buildFileName(reference || contenido);
   const file = typeof File !== 'undefined' ? new File([blob], fileName, { type: 'image/png' }) : null;
 
   // navigator.share con ficheros solo existe en móvil (y en Safari/Chrome

@@ -293,3 +293,31 @@ test('el desenfoque es el mismo en los dos ejes', () => {
     );
   }
 });
+
+// ── El nombre del fichero con un texto propio ───────────────────────────────
+//
+// Desde el 22 dic 2026 la imagen puede llevar un texto propio y no una
+// referencia, y entonces el nombre se siembra con el propio texto — si no,
+// todos caerían en `robible-versiculo.png` y se pisarían unos a otros en la
+// galería del teléfono. Con una referencia esto no entraba nunca; con una
+// frase entera, sí.
+
+test('un texto largo no produce un nombre de fichero interminable', () => {
+  const nombre = buildFileName('No esperes el milagro sino sé parte del milagro que Dios quiere hacer hoy');
+  assert.ok(nombre.length <= 52, `el nombre mide ${nombre.length}: ${nombre}`);
+  assert.match(nombre, /^robible-[a-z0-9-]+\.png$/);
+});
+
+test('y no se corta a mitad de palabra', () => {
+  const nombre = buildFileName('No esperes el milagro sino sé parte del milagro');
+  const slug = nombre.replace(/^robible-|\.png$/g, '');
+  // Cada trozo del slug tiene que ser una palabra entera del original.
+  const palabras = 'no esperes el milagro sino se parte del milagro'.split(' ');
+  for (const trozo of slug.split('-')) {
+    assert.ok(palabras.includes(trozo), `«${trozo}» no es una palabra entera del texto`);
+  }
+});
+
+test('una referencia normal sigue dando el nombre de siempre', () => {
+  assert.equal(buildFileName('Ioan 3:16'), 'robible-ioan-3-16.png');
+});

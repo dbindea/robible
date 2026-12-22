@@ -440,6 +440,11 @@
       }
     },
     "share": {
+      "own_text_cta": "Write your own text",
+      "own_text": "Your text",
+      "own_text_placeholder": "Do not wait for the miracle, be part of it",
+      "own_author": "Signature (optional)",
+      "own_author_placeholder": "Your name",
       "eyebrow": "Share",
       "open_action": "Share as image",
       "open_action_reference": "Share {reference} as an image",

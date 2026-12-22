@@ -30,6 +30,41 @@
   export let onClose = () => {};
   /** Notifica el resultado para que el llamante enseñe su propio toast. */
   export let onResult = () => {};
+  /**
+   * Modo «texto propio»: el texto se escribe aquí en vez de venir de un
+   * versículo, y se puede firmar.
+   *
+   * Es EFÍMERO por decisión del propietario (22 dic 2026): se escribe y se
+   * comparte, sin tabla ni servicio ni sincronización. Lo que escribió la vez
+   * anterior no vuelve.
+   */
+  export let editable = false;
+
+  /** Lo que se está escribiendo. `text` sigue siendo lo que se dibuja. */
+  let borrador = '';
+  let autor = '';
+  let debounce;
+
+  // Al abrir en modo propio se parte de lo que hubiera (normalmente vacío). No
+  // se sincroniza después: el campo es el dueño del texto mientras está abierto,
+  // igual que el `textarea` de las palabras clave de la schiță — derivarlo del
+  // valor dibujado devolvería el cursor al final en cada tecla.
+  $: if (open && editable && borrador === '' && text) borrador = text;
+
+  /**
+   * La vista previa se repinta con ANTIRREBOTE.
+   *
+   * Hasta ahora `text` era una prop que no cambiaba con el diálogo abierto, así
+   * que el bloque reactivo saltaba una vez. Con un campo dentro, cada tecla
+   * dispara `drawVerseImage` + `canvasToBlob` de un PNG de 1080×1920 — y con el
+   * fondo `mist` eso es ruido fractal de cinco octavas sobre medio millón de
+   * píxeles más un desenfoque. 250 ms es lo que separa «se ve mientras
+   * escribes» de «se calienta el teléfono».
+   */
+  const escribir = () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => { text = borrador; }, 250);
+  };
 
   const KEY_BACKGROUND = 'robible:verseImage:background';
   const KEY_FORMAT = 'robible:verseImage:format';
@@ -54,11 +89,14 @@
   });
 
   const render = async () => {
-    if (!canvas || !open || !text) return;
+    // En modo propio se pinta también con el texto vacío: el fondo ya es la
+    // vista previa de lo que se va a escribir, y no pintar nada deja un hueco
+    // gris que parece que algo falla.
+    if (!canvas || !open || (!text && !editable)) return;
     rendering = true;
     blob = null;
     try {
-      drawVerseImage(canvas, { text, reference, versionName, formatKey, backgroundKey });
+      drawVerseImage(canvas, { text, reference, versionName, autor, formatKey, backgroundKey });
       blob = await canvasToBlob(canvas);
     } catch (e) {
       console.warn('No se pudo generar la imagen del versículo:', e.message);
@@ -70,9 +108,10 @@
   // Redibuja al abrir y cada vez que cambia una de las opciones. `fontsReady`
   // entra en la dependencia para repintar cuando Open Sans termina de cargar:
   // el primer render en frío salía con la tipografía del sistema.
-  $: if (open && canvas && fontsReady && text) {
+  $: if (open && canvas && fontsReady && (text || editable)) {
     void backgroundKey;
     void formatKey;
+    void autor;
     render();
   }
 
@@ -97,7 +136,10 @@
         onResult('failed');
         return;
       }
-      const canal = await shareVerseImage(listo, { reference, text: `${reference} — robible.com` });
+      // Sin referencia, el texto que acompaña a la imagen en la hoja nativa
+      // salía como « — robible.com», con el guion suelto.
+      const pie = reference ? `${reference} — robible.com` : 'robible.com';
+      const canal = await shareVerseImage(listo, { reference, text: pie, contenido: text });
       if (canal !== 'cancelled') onResult(canal);
       if (canal === 'shared') onClose();
     } catch (e) {
@@ -123,7 +165,7 @@
 <Modal
   {open}
   eyebrow={$_('app.share.eyebrow')}
-  title={reference}
+  title={reference || (editable ? $_('app.share.own_text') : '')}
   size="md"
   fitContent
   {onClose}
@@ -132,6 +174,40 @@
     <div class="share-image__preview" class:share-image__preview--busy={rendering}>
       <canvas bind:this={canvas} class="share-image__canvas" class:share-image__canvas--square={formatKey === 'square'}></canvas>
     </div>
+
+    <!-- Modo «texto propio»: la frase se escribe aquí. El campo es el dueño del
+         texto mientras el diálogo está abierto y la vista previa se repinta con
+         antirrebote — sin él, cada tecla rehace un PNG de 1080×1920. -->
+    {#if editable}
+      <div class="share-image__campos">
+        <label class="share-image__campo">
+          <span>{$_('app.share.own_text')}</span>
+          <textarea
+            bind:value={borrador}
+            on:input={escribir}
+            rows="3"
+            maxlength="280"
+            data-autofocus
+            placeholder={$_('app.share.own_text_placeholder')}
+          ></textarea>
+        </label>
+        <label class="share-image__campo">
+          <span>{$_('app.share.own_author')}</span>
+          <input bind:value={autor} type="text" maxlength="40" placeholder={$_('app.share.own_author_placeholder')} />
+        </label>
+      </div>
+    {/if}
+
+    <!-- Pasar a texto propio desde el mismo diálogo. Es el punto de entrada
+         más barato: no inventa una ruta —que serían cuatro ficheros, trampa
+         11— y se encuentra donde la gente ya viene a compartir. Si acaba
+         mereciendo sitio propio en el menú, el modo ya está hecho y sólo
+         cambiaría desde dónde se abre. -->
+    {#if !editable}
+      <button type="button" class="share-image__propio" on:click={() => { editable = true; borrador = ''; text = ''; reference = ''; versionName = ''; }}>
+        {$_('app.share.own_text_cta')}
+      </button>
+    {/if}
 
     <fieldset class="share-image__group">
       <legend>{$_('app.share.background')}</legend>
@@ -212,6 +288,54 @@
 
     &--square {
       height: min(34vh, 17rem);
+    }
+  }
+
+  .share-image__propio {
+    align-self: start;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    color: var(--color-accent-ink, var(--color-ink));
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--wash-hover);
+    }
+  }
+
+  // Los campos del modo «texto propio». Aquí sí van los tokens de la paleta:
+  // esto es un diálogo de la aplicación, no la capa de proyección.
+  .share-image__campos {
+    display: grid;
+    gap: 0.6rem;
+  }
+
+  .share-image__campo {
+    display: grid;
+    gap: 0.25rem;
+
+    span {
+      color: var(--color-ink-soft, var(--color-ink));
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+
+    textarea,
+    input {
+      width: 100%;
+      padding: 0.55rem 0.7rem;
+      border: 1px solid var(--color-line-strong);
+      border-radius: 0.35rem;
+      background: var(--color-page);
+      color: var(--color-ink);
+      font: inherit;
+      font-size: 0.95rem;
+      resize: vertical;
     }
   }
 
