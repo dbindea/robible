@@ -159,25 +159,34 @@
 
     <!-- La imagen de la pantalla en blanco. Va en este panel y no en uno propio
          porque es «cómo se ve la pantalla», igual que el fondo; y va al final
-         porque se elige una vez y no se vuelve a tocar en todo el culto. -->
-    <p class="panel__titulo panel__titulo--segundo">{$_('app.projection.blank_image')}</p>
-    <div class="opciones">
-      <!-- El `input` va escondido dentro de la etiqueta: el control que pinta
-           el navegador no se puede vestir, y aquí tiene que parecerse a los
-           demás botones del panel. -->
-      <label class="opcion">
-        {selloBlanco ? $_('app.projection.blank_image_change') : $_('app.projection.blank_image_pick')}
-        <input type="file" accept="image/*" on:change={elegirImagen} />
-      </label>
-      {#if selloBlanco}
-        <button type="button" class="opcion" on:click={onQuitarBlanco}>
-          {$_('app.projection.blank_image_clear')}
-        </button>
+         porque se elige una vez y no se vuelve a tocar en todo el culto.
+
+         SÓLO PROYECTANDO, desde el 22 dic 2026. Leyendo no existe la pantalla
+         en negro —el botón del ojo ya estaba excluido—, así que esto era un
+         control muerto con tres problemas a la vez: `onImagenBlanco` es el
+         no-op por defecto, así que elegir un fichero no hacía absolutamente
+         nada, sin aviso ni error; y su propia nota de ayuda dice «aparece en
+         lugar de la pantalla en negro», que leyendo es sencillamente falso. -->
+    {#if conProyeccion}
+      <p class="panel__titulo panel__titulo--segundo">{$_('app.projection.blank_image')}</p>
+      <div class="opciones">
+        <!-- El `input` va escondido dentro de la etiqueta: el control que pinta
+             el navegador no se puede vestir, y aquí tiene que parecerse a los
+             demás botones del panel. -->
+        <label class="opcion">
+          {selloBlanco ? $_('app.projection.blank_image_change') : $_('app.projection.blank_image_pick')}
+          <input type="file" accept="image/*" on:change={elegirImagen} />
+        </label>
+        {#if selloBlanco}
+          <button type="button" class="opcion" on:click={onQuitarBlanco}>
+            {$_('app.projection.blank_image_clear')}
+          </button>
+        {/if}
+      </div>
+      <p class="panel__nota">{$_('app.projection.blank_image_hint')}</p>
+      {#if avisoBlanco}
+        <p class="panel__nota panel__nota--error" role="alert">{avisoBlanco}</p>
       {/if}
-    </div>
-    <p class="panel__nota">{$_('app.projection.blank_image_hint')}</p>
-    {#if avisoBlanco}
-      <p class="panel__nota panel__nota--error" role="alert">{avisoBlanco}</p>
     {/if}
   </div>
 {:else if panelAbierto === 'musica'}

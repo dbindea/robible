@@ -12,6 +12,7 @@ import {
   IMAGE_BACKGROUNDS,
   IMAGE_FORMATS,
   buildFileName,
+  desenfocarAlfa,
   fitTextBlock,
   getBackground,
   getFormat,
@@ -209,4 +210,86 @@ test('fitTextBlock reduce el cuerpo hasta que el chino cabe', () => {
     r.lines.length * r.fontSize * 1.36 <= 300 || r.truncated,
     'o cabe en la caja o viene marcado como recortado',
   );
+});
+
+// ── El desenfoque del humo, hecho a mano ────────────────────────────────────
+//
+// `ctx.filter` NO existe en Safari de iOS, y el carácter entero del fondo
+// `mist` es el desenfoque: sin él no sale humo, sale el ruido fractal en crudo.
+// Estaba roto justo en la plataforma para la que existe compartir una imagen.
+// Ahora se desenfoca el canal alfa a mano, que además es determinista.
+//
+// Un desenfoque mal hecho no da ningún error: pinta algo. Por eso estos tests
+// comprueban las propiedades que lo distinguen de «algo».
+
+const canal = (w, h, puntos = {}) => {
+  const a = new Float32Array(w * h);
+  for (const [i, v] of Object.entries(puntos)) a[Number(i)] = v;
+  return a;
+};
+
+const suma = (a) => a.reduce((t, v) => t + v, 0);
+
+test('el desenfoque reparte el valor sin inventar ni perder masa', () => {
+  // Un impulso en el centro tiene que extenderse, y la suma total conservarse:
+  // es lo que distingue un desenfoque de un aclarado o un oscurecido.
+  const w = 41;
+  const h = 41;
+  const antes = canal(w, h, { [20 * w + 20]: 255 });
+  const despues = Float32Array.from(antes);
+
+  desenfocarAlfa(despues, w, h, 3);
+
+  assert.ok(despues[20 * w + 20] < 255, 'el pico tiene que bajar');
+  assert.ok(despues[20 * w + 22] > 0, 'y el valor aparecer en los vecinos');
+  assert.ok(Math.abs(suma(despues) - suma(antes)) < 1, 'la masa total se conserva');
+});
+
+test('un canal plano se queda igual', () => {
+  // Si los bordes se trataran mal, una zona uniforme saldría más oscura en el
+  // perímetro: el síntoma sería un marco alrededor del humo.
+  const w = 20;
+  const h = 20;
+  const plano = new Float32Array(w * h).fill(100);
+
+  desenfocarAlfa(plano, w, h, 4);
+
+  for (let i = 0; i < plano.length; i += 1) {
+    assert.ok(Math.abs(plano[i] - 100) < 0.001, `el píxel ${i} vale ${plano[i]} y debería valer 100`);
+  }
+});
+
+test('los bordes se extienden, no se envuelven', () => {
+  // Envolviéndolos, el humo denso de abajo reaparecería ARRIBA del todo, donde
+  // la máscara dice que no debe haber ninguno. Es el fallo que más se vería.
+  const w = 9;
+  const h = 9;
+  const abajo = canal(w, h);
+  for (let x = 0; x < w; x += 1) abajo[(h - 1) * w + x] = 255;
+
+  desenfocarAlfa(abajo, w, h, 2);
+
+  for (let x = 0; x < w; x += 1) {
+    assert.equal(abajo[x], 0, 'la primera fila tiene que seguir vacía');
+  }
+  assert.ok(abajo[(h - 1) * w + 4] > 0, 'y la última conservar humo');
+});
+
+test('el desenfoque es el mismo en los dos ejes', () => {
+  // El primer intento de este fondo salió «peinado» por un ruido anisótropo
+  // (ver el comentario de pintarVapor). Un desenfoque que tratara distinto cada
+  // eje volvería a producir eso, y es fácil de colar al compartir el bucle de
+  // las dos pasadas.
+  const n = 31;
+  const centro = Math.floor(n / 2);
+  const a = canal(n, n, { [centro * n + centro]: 255 });
+
+  desenfocarAlfa(a, n, n, 3);
+
+  for (let d = 1; d <= 5; d += 1) {
+    assert.ok(
+      Math.abs(a[centro * n + centro + d] - a[(centro + d) * n + centro]) < 0.001,
+      `a ${d} píxeles, horizontal y vertical tienen que valer lo mismo`,
+    );
+  }
 });

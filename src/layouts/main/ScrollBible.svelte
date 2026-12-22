@@ -216,17 +216,39 @@
   // El segundo idioma se resuelve por REFERENCIA y no por posición: las
   // ediciones no numeran igual y pintar lo que caiga en el mismo índice pondría
   // dos textos distintos uno debajo del otro (CLAUDE.md, trampa 96).
-  $: versiculos = pasajes.map((p) => ({
-    clave: `${p.book}-${p.chapter}-${p.verse}`,
-    principal: { texto: p.texto, referencia: p.referencia, version: versionConfig?.bibleName || '' },
-    secundario: prefs.segundoIdioma
-      ? {
-          texto: textoDeVersiculo(compareBible, $compareWithVersion, p.book, p.chapter, p.verse),
-          referencia: compareMap?.[p.book] ? `${compareMap[p.book]} ${p.chapter}:${p.verse}` : '',
-          version: versionSecundariaConfig?.bibleName || '',
-        }
-      : { texto: '', referencia: '', version: '' },
-  }));
+  //
+  // `prefs.invertido` se respeta aquí desde el 22 dic 2026, y antes no. Era un
+  // fallo con una segunda mitad peor: el botón de «intercambiar idiomas» de la
+  // barra no hacía NADA en esta pantalla —estos dos campos se construían sin
+  // mirarlo— pero `persistir()` sí escribía `invertido: true` en unas
+  // preferencias que son COMPARTIDAS con la proyección. O sea que pulsarlo en el
+  // sofá no se notaba, y la siguiente proyección en la iglesia salía con los dos
+  // idiomas al revés sin que nadie supiera por qué.
+  //
+  // El intercambio es por versículo y no global, igual que en `Projection`:
+  // sólo se invierte si ESE versículo tiene texto secundario, porque la versión
+  // de comparación puede no tenerlo (trampa 96) y entonces lo correcto es dejar
+  // el hueco, no subir un vacío al sitio principal.
+  $: versiculos = pasajes.map((p) => {
+    const principalDe = { texto: p.texto, referencia: p.referencia, version: versionConfig?.bibleName || '' };
+    const vacio = { texto: '', referencia: '', version: '' };
+
+    if (!prefs.segundoIdioma) return { clave: `${p.book}-${p.chapter}-${p.verse}`, principal: principalDe, secundario: vacio };
+
+    const otro = {
+      texto: textoDeVersiculo(compareBible, $compareWithVersion, p.book, p.chapter, p.verse),
+      referencia: compareMap?.[p.book] ? `${compareMap[p.book]} ${p.chapter}:${p.verse}` : '',
+      version: versionSecundariaConfig?.bibleName || '',
+    };
+
+    const alReves = prefs.invertido && otro.texto;
+
+    return {
+      clave: `${p.book}-${p.chapter}-${p.verse}`,
+      principal: alReves ? otro : principalDe,
+      secundario: alReves ? principalDe : otro,
+    };
+  });
 
   $: principal = versiculos[indice]?.principal || { texto: '', referencia: '', version: '' };
   $: secundario = versiculos[indice]?.secundario || { texto: '', referencia: '', version: '' };

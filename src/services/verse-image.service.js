@@ -703,9 +703,54 @@ const ruidoFractal = (x, y, semilla, octavas) => {
  * Es humo de TABACO —difuminado, translúcido, sin grano—, no de hoguera. Hubo
  * una versión granulada (un ruido fino multiplicado encima) y se retiró por
  * decisión del propietario el 17 sep 2026; está en el historial de git. El
- * desenfoque de la última línea es lo que hace ese carácter, y por eso no es
- * cosmético: sin él vuelve el humo de partículas.
+ * desenfoque es lo que hace ese carácter, y por eso no es cosmético: sin él
+ * vuelve el humo de partículas.
  */
+
+/**
+ * Desenfoca un canal de 8 bits con tres pasadas de caja separables.
+ *
+ * Existe porque `ctx.filter` no está soportado en Safari de iOS y este fondo se
+ * queda en ruido en crudo sin desenfoque (ver el comentario largo en
+ * `pintarVapor`). Tres cajas aproximan una gaussiana: para radio `r` la
+ * varianza acumulada es ((2r+1)²-1)/4, así que `r ≈ σ`.
+ *
+ * Trabaja sobre el array que se le pasa y usa uno auxiliar; cada pasada es una
+ * ventana deslizante, así que el coste no depende del radio. Los bordes se
+ * extienden en vez de envolverse: envolviéndolos aparece humo arriba del todo,
+ * donde la máscara dice que no debe haber ninguno.
+ */
+export const desenfocarAlfa = (canal, w, h, radio) => {
+  const div = radio * 2 + 1;
+  const aux = new Float32Array(canal.length);
+  const limite = (v, max) => (v < 0 ? 0 : v > max ? max : v);
+
+  /**
+   * Una pasada de caja en un eje. `largo` son las muestras de cada línea,
+   * `lineas` cuántas hay, `salto` lo que se avanza entre muestras y `saltoLinea`
+   * lo que se avanza entre líneas. En horizontal son (w, h, 1, w) y en vertical
+   * (h, w, w, 1) — el mismo bucle sirve para los dos.
+   */
+  const pasada = (origen, destino, largo, lineas, salto, saltoLinea) => {
+    for (let linea = 0; linea < lineas; linea += 1) {
+      const base = linea * saltoLinea;
+      let suma = 0;
+      for (let i = -radio; i <= radio; i += 1) suma += origen[base + limite(i, largo - 1) * salto];
+
+      for (let i = 0; i < largo; i += 1) {
+        destino[base + i * salto] = suma / div;
+        suma += origen[base + limite(i + radio + 1, largo - 1) * salto]
+          - origen[base + limite(i - radio, largo - 1) * salto];
+      }
+    }
+  };
+
+  for (let n = 0; n < 3; n += 1) {
+    pasada(canal, aux, w, h, 1, w);
+    pasada(aux, canal, h, w, w, 1);
+  }
+};
+
 const pintarVapor = (ctx, bg, w, h) => {
   const campo = ctx.createLinearGradient(0, 0, 0, h);
   bg.stops.forEach((color, i) => campo.addColorStop(i / (bg.stops.length - 1), color));
@@ -730,6 +775,10 @@ const pintarVapor = (ctx, bg, w, h) => {
   const rojo = (tinta >> 16) & 255;
   const verde = (tinta >> 8) & 255;
   const azul = tinta & 255;
+
+  // El alfa se calcula aparte para poder desenfocarlo a mano antes de montar la
+  // imagen. Ver `desenfocarAlfa`: `ctx.filter` no existe en Safari de iOS.
+  const alfa = new Float32Array(nw * nh);
 
   for (let y = 0; y < nh; y += 1) {
     const t = y / nh;
@@ -759,25 +808,49 @@ const pintarVapor = (ctx, bg, w, h) => {
       const densidad = (n - 0.44) / 0.56;
       if (densidad <= 0) continue;
 
-      const i = (y * nw + x) * 4;
-      px[i] = rojo;
-      px[i + 1] = verde;
-      px[i + 2] = azul;
-      px[i + 3] = Math.min(255, densidad ** 1.3 * mascara * 215);
+      alfa[y * nw + x] = Math.min(255, densidad ** 1.3 * mascara * 215);
     }
   }
 
-  hctx.putImageData(datos, 0, 0);
+  // ── El desenfoque, a mano ──────────────────────────────────────────────────
+  //
+  // Antes esto era `ctx.filter = blur(...)` al pintar el lienzo, y el comentario
+  // de aquí decía que un navegador sin soporte «lo ignora en silencio y pinta el
+  // humo más marcado: se ve distinto, pero no se rompe nada». Eso era demasiado
+  // generoso: `ctx.filter` NO existe en Safari de iOS —ni hoy—, y el carácter
+  // entero de este fondo ES el desenfoque. Sin él no sale humo, sale el ruido
+  // fractal en crudo. O sea que estaba roto justo en la plataforma para la que
+  // existe compartir una imagen: el estado de WhatsApp desde un iPhone.
+  //
+  // Y la detección habitual miente: asignar `ctx.filter` crea una propiedad JS
+  // normal y leerla te devuelve tu propia cadena, así que «lo he puesto y me lo
+  // ha aceptado» no prueba nada. Se detectaría con
+  // `'filter' in CanvasRenderingContext2D.prototype` — pero aquí ya no hace
+  // falta detectar nada, porque el desenfoque no depende del navegador.
+  //
+  // Se puede hacer a mano y sale barato porque **sólo varía el alfa**: el color
+  // es constante en todo el humo. Es un canal de 540×960 en vez de una imagen
+  // de 1080×1920 en cuatro canales. Tres pasadas de caja separables aproximan
+  // una gaussiana lo bastante bien como para que no se distinga, y de paso el
+  // resultado es DETERMINISTA en todos los navegadores, que importa en una
+  // vista previa que se repinta.
+  //
+  // El radio va en píxeles del lienzo del humo, que es media resolución: el
+  // `blur(w * 0.022)` de antes estaba en píxeles de destino, así que aquí es la
+  // mitad. Para tres cajas de radio r la varianza es ((2r+1)²-1)/4, de donde
+  // r ≈ σ.
+  desenfocarAlfa(alfa, nw, nh, Math.max(1, Math.round(w * 0.011)));
 
-  // El desenfoque va AQUÍ y no sobre `datos`: `putImageData` escribe píxeles en
-  // crudo y se salta el estado del contexto, filtro incluido. Sobre el dibujo
-  // ya hecho sí se aplica, y es lo que convierte el ruido en humo de tabaco.
-  // Un navegador sin `ctx.filter` lo ignora en silencio y pinta el humo más
-  // marcado: se ve distinto, pero no se rompe nada.
-  ctx.save();
-  ctx.filter = `blur(${Math.round(w * 0.022)}px)`;
+  for (let i = 0; i < alfa.length; i += 1) {
+    const j = i * 4;
+    px[j] = rojo;
+    px[j + 1] = verde;
+    px[j + 2] = azul;
+    px[j + 3] = alfa[i];
+  }
+
+  hctx.putImageData(datos, 0, 0);
   ctx.drawImage(humo, 0, 0, w, h);
-  ctx.restore();
 };
 
 const PINTORES = {
