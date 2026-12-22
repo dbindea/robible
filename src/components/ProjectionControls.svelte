@@ -203,6 +203,11 @@
            `TtsPlayer`: el test de i18n no las ve (trampas 34 y 77), así que
            añadir un ambiente obliga a escribir `app.tts.ambient_<clave>` en
            los cuatro idiomas y a comprobarlo en el navegador. -->
+      <!-- La marca del activo lleva además un icono. `.opcion--activa` sola es
+           un filete blanco de 1 px contra un `:hover` de un blanco al 10 %, y
+           en un móvil no hay hover que acompañe: desde el 22 dic 2026 el que
+           suena se reconoce de un vistazo. El icono va en un `<span>` propio
+           porque `class:` no compila sobre `<Icon>` (trampa 28). -->
       <button
         type="button"
         class="opcion"
@@ -210,6 +215,9 @@
         aria-pressed={ambiente === 'none'}
         on:click={() => onAmbiente('none')}
       >
+        {#if ambiente === 'none'}
+          <span class="opcion__marca" aria-hidden="true"><Icon name="check" /></span>
+        {/if}
         {$_('app.tts.ambient_none')}
       </button>
       {#each AMBIENCES as a (a.key)}
@@ -220,6 +228,9 @@
           aria-pressed={ambiente === a.key}
           on:click={() => onAmbiente(a.key)}
         >
+          {#if ambiente === a.key}
+            <span class="opcion__marca" aria-hidden="true"><Icon name="check" /></span>
+          {/if}
           {$_(`app.tts.ambient_${a.key}`)}
         </button>
       {/each}
@@ -848,9 +859,23 @@
     }
   }
 
+  // El filete y el relleno solos no bastaban: contra el `:hover` de al lado
+  // —un blanco al 10 % contra el 16 % de aquí— la diferencia era un borde de
+  // 1 px, y en un móvil no hay hover con el que comparar. El icono es la señal
+  // que se reconoce sin mirar dos veces, y además no depende del color.
   .opcion--activa {
     border-color: #f2f4f7;
     background: rgba(255, 255, 255, 0.16);
+  }
+
+  .opcion__marca {
+    display: inline-grid;
+    place-items: center;
+    // Marca lo que SUENA, así que hereda el verde de «está pasando algo» del
+    // resto de la aplicación sin traerse un token de paleta: este panel se
+    // pinta sobre la lámina y lleva colores fijos a propósito.
+    color: #7ee0a8;
+    --icon-size: 0.95rem;
   }
 
   // El volumen de la música.

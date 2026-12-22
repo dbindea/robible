@@ -35,7 +35,7 @@
   import ProjectionSurface from '../../components/ProjectionSurface.svelte';
   import { parseBiblePath, getBookIdFromSlug } from '../../services/bible-route.service';
   import { _ } from '../../services/i18n.service';
-  import { musicService } from '../../services/music.service.js';
+  import { musicPlaying, musicService, siguienteAmbiente } from '../../services/music.service.js';
   import { navegarA } from '../../services/navigation.service';
   import {
     acotarOcupacion,
@@ -338,14 +338,32 @@
   // es probar un ambiente, oírlo y pasar al siguiente; cerrándose habría que
   // volver a abrirlo entre uno y otro. Y pulsar el botón ES el gesto de usuario
   // que los navegadores exigen para dejar sonar audio.
+  /**
+   * Elegir ambiente, y volver a pulsar el que SUENA lo apaga.
+   *
+   * Antes no apagaba: `play(clave)` lleva dentro la guarda
+   * `if (currentTrack === key && (sourceNode || progressionTimer)) return`, que
+   * convertía la segunda pulsación en un no-op. **Esa guarda no se toca** —
+   * evita recortar la pista al repintar y lleva las protecciones anti-race de
+   * la trampa 12—: el interruptor va aquí, en quien llama.
+   *
+   * Se compara contra lo que está SONANDO (`$musicPlaying`) y no contra lo
+   * elegido (`$ttsAmbient`): al entrar en esta pantalla la preferencia puede
+   * decir «rugăciune» sin que suene nada, y entonces el primer toque «apagaría»
+   * algo que nunca estuvo encendido.
+   */
   const elegirAmbiente = async (clave) => {
-    ttsAmbient.set(clave);
     mostrarControles();
-    if (clave === 'none') {
+
+    const destino = siguienteAmbiente(clave, $musicPlaying);
+    ttsAmbient.set(destino);
+
+    if (destino === 'none') {
       musicService.stop();
       return;
     }
-    await musicService.play(clave);
+
+    await musicService.play(destino);
     musicService.setVolume($musicVolume);
   };
   const fijarVolumenMusica = (valor) => {
@@ -654,7 +672,7 @@
     conProyeccion={false}
     conSalir={false}
     conMusica={true}
-    ambiente={$ttsAmbient}
+    ambiente={$musicPlaying}
     volumenMusica={$musicVolume}
     etiquetaSalir={$_('app.scroll.exit')}
     pistaDeslizar={pistaGesto}
