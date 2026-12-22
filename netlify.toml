@@ -38,14 +38,38 @@
 [[headers]]
   for = "/data/*"
   [headers.values]
-    # Cache largo: el SW se encarga de invalidar
-    Cache-Control = "public, max-age=31536000, immutable"
     X-Robots-Tag = "noai, noimageai"
     # Rate limit hint (funciona con Netlify Plus)
     X-RateLimit-Limit = "100"
     X-RateLimit-Window = "1 hour"
     # Bloquear que los datos se embedding en iframes externos
     X-Content-Type-Options = "nosniff"
+
+# El `Cache-Control` se reparte en tres bloques y no va en el de arriba, porque
+# no todo lo que vive en `/data/` dura lo mismo. El porqué está en
+# `public/_headers`, que es quien manda desde el 21 dic 2026; esto se mantiene en
+# paralelo para que los dos ficheros no divergan.
+[[headers]]
+  for = "/data/*/bible.json"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/data/*/bible.map.json"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+# Trampa 3: URLs de nombre fijo que cambian en cada release. Estuvieron un año
+# con `immutable` por caer en el `/data/*` de arriba.
+[[headers]]
+  for = "/data/daily-verses.json"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/data/curated-topics.json"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
 
 # Aquí había un bloque `/data/*/bible.map.json` que repetía exactamente las dos
 # cabeceras del bloque `/data/*` de arriba. En Netlify era inofensivo —gana la

@@ -35,7 +35,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const toml = readFileSync(new URL('../netlify.toml', import.meta.url), 'utf8');
 const headers = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
@@ -114,17 +114,103 @@ test('`/lang/*` NUNCA lleva immutable, en ninguno de los dos ficheros de cabecer
   }
 });
 
-test('ningún fichero de `/data/` recibe la misma cabecera dos veces', () => {
-  // Cloudflare ACUMULA las cabeceras de los bloques que casan, en vez de dejar
-  // ganar al más específico como hace Netlify. Con un bloque `/data/*` y otro
-  // `/data/*/bible.map.json` repitiendo las mismas dos, lo que salía era
-  // `Cache-Control: public, max-age=31536000, immutable, public,
-  // max-age=31536000, immutable`. Medido en `wrangler dev`.
-  const patrones = headers
-    .split(/\r?\n/)
-    .filter((l) => /^\//.test(l))
-    .map((l) => l.trim());
+// ── La acumulación de cabeceras en Cloudflare ───────────────────────────────
+//
+// Cloudflare ACUMULA las cabeceras de todos los bloques que casan, en vez de
+// dejar ganar al más específico como hace Netlify: «requests matching multiple
+// patterns inherit headers from all matching rules». Con un bloque `/data/*` y
+// otro `/data/*/bible.map.json` repitiendo las mismas dos, lo medido en
+// `wrangler dev` fue `Cache-Control: public, max-age=31536000, immutable,
+// public, max-age=31536000, immutable`.
+//
+// Este test comprobaba eso exigiendo UN SOLO patrón bajo `/data/`
+// (`deepEqual(deDatos, ['/data/*'])`), y esa forma resultó ser demasiado
+// estrecha: bloqueaba el arreglo del `immutable` de un año sobre
+// `daily-verses.json` y `curated-topics.json`, que son URLs de nombre fijo que
+// se regeneran en cada release (trampa 3). Varios patrones bajo `/data/` son
+// correctos mientras cada FICHERO siga recibiendo cada cabecera una sola vez,
+// que es el invariante que de verdad protege. Así que se comprueba eso.
 
-  const deDatos = patrones.filter((p) => p.startsWith('/data/'));
-  assert.deepEqual(deDatos, ['/data/*'], 'un solo patrón para /data/, o las cabeceras se duplican');
+/** Parsea `_headers` a `[{ patron, cabeceras: [nombre] }]`. */
+function bloquesDeCabeceras(texto) {
+  const bloques = [];
+  for (const linea of texto.split(/\r?\n/)) {
+    if (/^\s*#/.test(linea) || !linea.trim()) continue;
+    if (/^\//.test(linea)) {
+      bloques.push({ patron: linea.trim(), cabeceras: [] });
+      continue;
+    }
+    const m = linea.match(/^\s+!?\s*([A-Za-z0-9-]+)\s*:/);
+    if (m && bloques.length) bloques[bloques.length - 1].cabeceras.push(m[1].toLowerCase());
+  }
+  return bloques;
+}
+
+/**
+ * ¿Casa el patrón de `_headers` con la ruta? El `*` cruza las barras —medido
+ * contra producción: `/data/*` alcanza a `/data/vdc/bible.map.json`—, así que
+ * se traduce a `.*` y no a «cualquier cosa menos una barra».
+ */
+const casaPatron = (patron, ruta) =>
+  new RegExp(
+    '^' + patron.split('*').map((t) => t.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$',
+  ).test(ruta);
+
+test('ningún fichero recibe la misma cabecera dos veces', () => {
+  const bloques = bloquesDeCabeceras(headers);
+  assert.ok(bloques.length >= 4, 'se esperaban al menos cuatro bloques en public/_headers');
+
+  // Los ficheros de verdad que hay bajo `public/data/`, más una muestra del
+  // resto del sitio. Se leen del disco para que el test no se quede viejo al
+  // añadir una versión bíblica.
+  const deDatos = readdirSync(new URL('../public/data', import.meta.url), { withFileTypes: true })
+    .flatMap((e) =>
+      e.isDirectory()
+        ? [`/data/${e.name}/bible.json`, `/data/${e.name}/bible.map.json`]
+        : [`/data/${e.name}`]);
+
+  const rutas = [...deDatos, '/index.html', '/assets/index-abc123.js', '/lang/ro.json', '/sw.js'];
+  assert.ok(deDatos.length > 10, 'no se han encontrado los ficheros de public/data');
+
+  for (const ruta of rutas) {
+    const vistas = new Map();
+    for (const b of bloques) {
+      if (!casaPatron(b.patron, ruta)) continue;
+      for (const c of b.cabeceras) {
+        const antes = vistas.get(c);
+        assert.equal(
+          antes,
+          undefined,
+          `${ruta} recibe «${c}» dos veces: en «${antes}» y en «${b.patron}». `
+            + 'Cloudflare las acumula y saldría el valor repetido en la cabecera.',
+        );
+        vistas.set(c, b.patron);
+      }
+    }
+  }
+});
+
+test('los dos JSON que se regeneran en cada release no son immutable', () => {
+  // Trampa 3 aplicada a `/data/`: estuvieron un año con `immutable` por caer en
+  // el bloque `/data/*`. El síntoma es una colección curada nueva que no
+  // aparece, o el versículo del día de la lista anterior — y no da ningún
+  // error. `public/sw.js` ya documenta que los deja fuera de `DATOS_CACHE` por
+  // este mismo motivo, así que la cabecera contradecía al service worker.
+  const bloques = bloquesDeCabeceras(headers);
+  const sw = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
+
+  for (const fichero of ['/data/daily-verses.json', '/data/curated-topics.json']) {
+    // El service worker los precachea: si dejaran de estar ahí, este test
+    // estaría vigilando un fichero que ya no se sirve.
+    assert.ok(sw.includes(fichero), `${fichero} debería seguir precacheado en public/sw.js`);
+
+    const queCasan = bloques.filter((b) => casaPatron(b.patron, fichero));
+    const conCache = queCasan.filter((b) => b.cabeceras.includes('cache-control'));
+    assert.equal(conCache.length, 1, `${fichero} necesita exactamente un bloque con Cache-Control`);
+
+    const i = headers.split(/\r?\n/).findIndex((l) => l.trim() === conCache[0].patron);
+    const valor = headers.split(/\r?\n/).slice(i + 1, i + 3).join('\n');
+    assert.ok(!/immutable/.test(valor), `${fichero} no puede ser immutable: cambia en cada release`);
+    assert.match(valor, /must-revalidate/, `${fichero} se revalida siempre`);
+  }
 });
