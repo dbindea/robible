@@ -440,6 +440,9 @@
       }
     },
     "share": {
+      "video_stay": "录制时请不要离开应用：浏览器会停止输出画面，视频会变短。",
+      "video_make": "生成视频",
+      "video_share": "分享视频",
       "own_text_cta": "写下你自己的话",
       "own_text": "你的文字",
       "own_text_placeholder": "不要等待神迹，成为神迹的一部分",

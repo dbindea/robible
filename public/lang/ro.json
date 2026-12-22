@@ -440,6 +440,9 @@
       }
     },
     "share": {
+      "video_stay": "Nu ieși din aplicație în timpul înregistrării: browserul oprește imaginile și videoul iese scurt.",
+      "video_make": "Creează video",
+      "video_share": "Distribuie videoul",
       "own_text_cta": "Scrie textul tău",
       "own_text": "Textul tău",
       "own_text_placeholder": "Nu aștepta minunea, fii parte din minune",

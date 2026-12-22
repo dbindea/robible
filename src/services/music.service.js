@@ -151,6 +151,70 @@ export const siguienteAmbiente = (pedido, sonando) =>
   (pedido === 'none' || pedido === sonando ? 'none' : pedido);
 
 /**
+ * Una pista de audio con el ambiente dado, para grabarla en un vídeo.
+ *
+ * Monta un grafo APARTE y efímero. No se engancha el que está sonando, y no es
+ * una preferencia estética:
+ *
+ *   · es compartido con la pantalla de lectura y con `/scroll`;
+ *   · `voiceGain` tiene 1,5 s de fundido de entrada, así que el vídeo
+ *     empezaría subiendo de volumen;
+ *   · `musicGain` lleva el nivel que dejó el usuario, que puede ser cero;
+ *   · y `pause()` llama a `suspend()`, que CONGELA el reloj del contexto
+ *     (trampa 12): una grabación colgada de él se quedaría muda sin más.
+ *
+ * Sólo funciona con los ambientes que tienen fichero. Los sintetizados se
+ * quedan fuera a propósito: reproducir una progresión de osciladores durante la
+ * grabación obligaría a duplicar aquí todo el motor de síntesis.
+ *
+ * @returns {Promise<{stream: MediaStream, detener: () => void}|null>}
+ */
+export const pistaParaVideo = async (clave, { segundos = 10, volumen = 0.5 } = {}) => {
+  const ambience = getAmbience(clave);
+  if (!ambience || typeof AudioContext === 'undefined') return null;
+
+  const contexto = new AudioContext();
+  try {
+    const respuesta = await fetch(ambience.url);
+    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+    const buffer = await contexto.decodeAudioData(await respuesta.arrayBuffer());
+
+    const destino = contexto.createMediaStreamDestination();
+    const ganancia = contexto.createGain();
+    ganancia.connect(destino);
+
+    const fuente = contexto.createBufferSource();
+    fuente.buffer = buffer;
+    fuente.loop = true;
+    fuente.connect(ganancia);
+
+    // Entra y sale con un fundido corto. Un vídeo que empieza y acaba a pelo
+    // suena a corte, y el de `play()` dura 1,5 s — demasiado para diez.
+    const ahora = contexto.currentTime;
+    const fundido = 0.6;
+    ganancia.gain.setValueAtTime(0, ahora);
+    ganancia.gain.linearRampToValueAtTime(volumen, ahora + fundido);
+    ganancia.gain.setValueAtTime(volumen, ahora + segundos - fundido);
+    ganancia.gain.linearRampToValueAtTime(0, ahora + segundos);
+
+    fuente.start(0);
+
+    return {
+      stream: destino.stream,
+      detener: () => {
+        try { fuente.stop(); } catch { /* ya parada */ }
+        contexto.close().catch(() => {});
+      },
+    };
+  } catch {
+    // Sin fichero no hay audio, y el vídeo se graba mudo. No es un error:
+    // `ebraica` se sintetiza y no tiene MP3 (trampa 12).
+    contexto.close().catch(() => {});
+    return null;
+  }
+};
+
+/**
  * Traduce el valor guardado en localStorage al catálogo actual.
  *
  * Antes sólo había dos opciones: 'prayer' (el MP3) y 'none'. El comentario del

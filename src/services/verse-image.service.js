@@ -497,7 +497,7 @@ const pintarAurora = (ctx, bg, w, h) => {
  * imagen dos veces seguidas, o compartir el mismo versículo dos días distintos
  * produciría dos fondos y parecería un fallo.
  */
-const pintarNebulosa = (ctx, bg, w, h) => {
+const pintarNebulosa = (ctx, bg, w, h, t = 0) => {
   const base = ctx.createLinearGradient(0, 0, w * 0.6, h);
   bg.stops.forEach((color, i) => base.addColorStop(i / (bg.stops.length - 1), color));
   ctx.fillStyle = base;
@@ -510,14 +510,30 @@ const pintarNebulosa = (ctx, bg, w, h) => {
     { x: 0.72, y: 0.62, r: 0.56, a: 0.42 },
     { x: 0.58, y: 0.18, r: 0.48, a: 0.34 },
   ];
+  // La deriva de los halos, y no es un adorno: el titileo de noventa puntitos
+  // cambia el 0,1 % de los píxeles —medido—, así que en un clip de diez
+  // segundos `nebula` se vería como una foto. Lo que da sensación de nebulosa
+  // en movimiento son las manchas grandes desplazándose despacio.
+  //
+  // Va con un seno de una vuelta: vale 0 en t=0 y en t=1, así que la imagen
+  // fija no se mueve ni un píxel y el bucle cierra sin salto.
+  const deriva = (fase) => Math.sin(t * Math.PI * 2 + fase);
+
   nubes.forEach((n, i) => {
     const color = bg.blobs[i % bg.blobs.length];
-    const g = ctx.createRadialGradient(w * n.x, h * n.y, 0, w * n.x, h * n.y, w * n.r);
+    const cx = w * n.x + deriva(i * 2.1) * w * 0.05;
+    const cy = h * n.y + deriva(i * 1.3 + 1) * h * 0.025;
+    const r = w * n.r;
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
     g.addColorStop(0, conAlfa(color, n.a));
     g.addColorStop(0.5, conAlfa(color, n.a * 0.4));
     g.addColorStop(1, conAlfa(color, 0));
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
+    // Sólo la caja del propio halo. Más allá del último `addColorStop` el
+    // gradiente es transparente, así que pintar la lámina entera —como se hacía—
+    // es exactamente el mismo resultado escribiendo dos millones de píxeles por
+    // halo. Da igual para una imagen; para treinta fotogramas por segundo, no.
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   });
 
   // Estrellas. Generador congruencial lineal con semilla fija: barato,
@@ -535,7 +551,21 @@ const pintarNebulosa = (ctx, bg, w, h) => {
     const y = aleatorio() * h;
     // Tamaños y brillos desiguales: todas iguales parecen una trama impresa.
     const r = (0.4 + aleatorio() * 1.3) * Math.max(1, w / 540);
-    ctx.globalAlpha = 0.25 + aleatorio() * 0.5;
+    const brillo = 0.25 + aleatorio() * 0.5;
+
+    // El titileo. Cada estrella lleva su propia fase y su propio ritmo, igual
+    // que en la proyección: con todas a la vez el cielo late como una bombilla
+    // floja en vez de titilar. Y no baja de 0,55 del brillo propio — lo que
+    // molesta de un parpadeo es el corte, no la penumbra.
+    //
+    // La fase y el ritmo salen del ÍNDICE y no del generador: una llamada más a
+    // `aleatorio()` desplazaría la secuencia y movería de sitio todas las
+    // estrellas siguientes, con lo que la imagen fija dejaría de ser la misma.
+    // El ángulo áureo las reparte sin repetirse.
+    const fase = i * 2.399963;
+    const vueltas = 2 + (i % 3);
+    ctx.globalAlpha = brillo * (t ? 0.775 + 0.225 * Math.sin(t * Math.PI * 2 * vueltas + fase) : 1);
+
     ctx.beginPath();
     ctx.arc(x, y, r, 0, Math.PI * 2);
     ctx.fill();
@@ -552,7 +582,7 @@ const pintarNebulosa = (ctx, bg, w, h) => {
  * cerrada por abajo, con su propia frecuencia, amplitud y fase. Superpuestas y
  * desfasadas entre sí es como se forma el relieve de un mar en calma.
  */
-const pintarAgua = (ctx, bg, w, h) => {
+const pintarAgua = (ctx, bg, w, h, t = 0) => {
   const base = ctx.createLinearGradient(0, 0, w * 0.5, h);
   bg.stops.forEach((color, i) => base.addColorStop(i / (bg.stops.length - 1), color));
   ctx.fillStyle = base;
@@ -560,21 +590,26 @@ const pintarAgua = (ctx, bg, w, h) => {
 
   // De lejos a cerca: las de abajo son más grandes, más marcadas y más
   // espaciadas, que es lo que da la sensación de profundidad.
+  //
+  // `vueltas` es cuántas vueltas completas da la fase de esa capa a lo largo
+  // del clip. Enteras, para que el bucle cierre; distintas entre capas, que es
+  // lo que produce el paralaje — con todas iguales el mar se mueve en bloque y
+  // parece una imagen arrastrada.
   const capas = [
-    { y: 0.52, amp: 0.012, ciclos: 5.0, fase: 0.0, a: 0.1 },
-    { y: 0.63, amp: 0.018, ciclos: 3.6, fase: 1.3, a: 0.14 },
-    { y: 0.76, amp: 0.026, ciclos: 2.7, fase: 2.4, a: 0.18 },
-    { y: 0.9, amp: 0.034, ciclos: 1.9, fase: 0.7, a: 0.22 },
+    { y: 0.52, amp: 0.012, ciclos: 5.0, fase: 0.0, a: 0.1, vueltas: 3 },
+    { y: 0.63, amp: 0.018, ciclos: 3.6, fase: 1.3, a: 0.14, vueltas: 2 },
+    { y: 0.76, amp: 0.026, ciclos: 2.7, fase: 2.4, a: 0.18, vueltas: 2 },
+    { y: 0.9, amp: 0.034, ciclos: 1.9, fase: 0.7, a: 0.22, vueltas: 1 },
   ];
 
   const paso = Math.max(2, w / 400);
   for (const c of capas) {
+    const fase = c.fase + t * Math.PI * 2 * c.vueltas;
+    const alturaEn = (x) => h * c.y + Math.sin((x / w) * Math.PI * 2 * c.ciclos + fase) * h * c.amp;
+
     ctx.beginPath();
     ctx.moveTo(0, h);
-    for (let x = 0; x <= w; x += paso) {
-      const t = x / w;
-      ctx.lineTo(x, h * c.y + Math.sin(t * Math.PI * 2 * c.ciclos + c.fase) * h * c.amp);
-    }
+    for (let x = 0; x <= w; x += paso) ctx.lineTo(x, alturaEn(x));
     ctx.lineTo(w, h);
     ctx.closePath();
     ctx.fillStyle = conAlfa(bg.wave, c.a);
@@ -584,10 +619,8 @@ const pintarAgua = (ctx, bg, w, h) => {
     // agua y no una mancha.
     ctx.beginPath();
     for (let x = 0; x <= w; x += paso) {
-      const t = x / w;
-      const y = h * c.y + Math.sin(t * Math.PI * 2 * c.ciclos + c.fase) * h * c.amp;
-      if (x === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      if (x === 0) ctx.moveTo(x, alturaEn(x));
+      else ctx.lineTo(x, alturaEn(x));
     }
     ctx.lineWidth = Math.max(1, w / 700);
     ctx.strokeStyle = conAlfa(bg.wave, Math.min(0.55, c.a + 0.2));
@@ -602,7 +635,7 @@ const pintarAgua = (ctx, bg, w, h) => {
  * cúspide: un cúmulo de verdad se apoya sobre una línea horizontal. Con un solo
  * círculo por nube parecían pompas.
  */
-const pintarNubes = (ctx, bg, w, h) => {
+const pintarNubes = (ctx, bg, w, h, t = 0) => {
   // Vertical y no en diagonal: un cielo se aclara hacia el horizonte, no hacia
   // una esquina.
   const cielo = ctx.createLinearGradient(0, 0, 0, h);
@@ -629,16 +662,31 @@ const pintarNubes = (ctx, bg, w, h) => {
       g.addColorStop(0.6, conAlfa(bg.mistColor || '#FFFFFF', alfa * 0.55));
       g.addColorStop(1, conAlfa(bg.mistColor || '#FFFFFF', 0));
       ctx.fillStyle = g;
-      ctx.fillRect(0, 0, w, h);
+      // La caja del bulto y no la lámina entera: fuera del radio el gradiente
+      // ya es transparente, así que el resultado es idéntico. Eran veinticinco
+      // barridos de dos millones de píxeles por fotograma.
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
   };
 
   // Las de arriba, más grandes y opacas; las de abajo se van al horizonte.
-  nube(w * 0.24, h * 0.2, w * 0.17, 0.92);
-  nube(w * 0.72, h * 0.31, w * 0.2, 0.85);
-  nube(w * 0.45, h * 0.58, w * 0.14, 0.6);
-  nube(w * 0.86, h * 0.72, w * 0.12, 0.45);
-  nube(w * 0.12, h * 0.8, w * 0.1, 0.35);
+  //
+  // `deriva` es cuánto se desplaza cada nube a lo largo del clip, en anchos de
+  // pantalla, y es distinta por nube: las grandes de arriba van más deprisa que
+  // las pequeñas del horizonte, que es el paralaje de un cielo de verdad. Se
+  // envuelve con un margen de un ancho y medio a cada lado para que ninguna
+  // aparezca o desaparezca de golpe dentro del encuadre.
+  const envuelto = (x, deriva) => {
+    const periodo = w * 2.5;
+    const bruto = x + t * deriva * w;
+    return ((bruto + w * 0.75) % periodo + periodo) % periodo - w * 0.75;
+  };
+
+  nube(envuelto(w * 0.24, 0.5), h * 0.2, w * 0.17, 0.92);
+  nube(envuelto(w * 0.72, 0.38), h * 0.31, w * 0.2, 0.85);
+  nube(envuelto(w * 0.45, 0.24), h * 0.58, w * 0.14, 0.6);
+  nube(envuelto(w * 0.86, 0.16), h * 0.72, w * 0.12, 0.45);
+  nube(envuelto(w * 0.12, 0.1), h * 0.8, w * 0.1, 0.35);
 };
 
 /* ── Ruido fractal ───────────────────────────────────────────────────────
@@ -751,12 +799,52 @@ export const desenfocarAlfa = (canal, w, h, radio) => {
   }
 };
 
-const pintarVapor = (ctx, bg, w, h) => {
-  const campo = ctx.createLinearGradient(0, 0, 0, h);
-  bg.stops.forEach((color, i) => campo.addColorStop(i / (bg.stops.length - 1), color));
-  ctx.fillStyle = campo;
-  ctx.fillRect(0, 0, w, h);
+/**
+ * El humo, calculado una sola vez y guardado.
+ *
+ * `pintarVapor` evalúa ruido fractal de cinco octavas por píxel: medio millón
+ * de muestras aunque se calcule a media resolución. Para una imagen da igual;
+ * para treinta fotogramas por segundo es imposible. Así que para el vídeo se
+ * calcula UNA vez sobre un lienzo más alto que la pantalla y después sólo se
+ * traslada, que es exactamente lo que hace el CSS de la proyección con su
+ * `inset: -25%`: las capas no cambian de píxeles, se mueven.
+ *
+ * El sobrante vertical es lo que impide que al subir el humo se vacíe la parte
+ * de abajo, que es justo donde es denso.
+ */
+const SOBRANTE_VAPOR = 1.5;
+/**
+ * Cuánto sube el humo a lo largo del clip, en altos de su propio lienzo.
+ *
+ * El 16 % sale de la proyección (CLAUDE.md, trampa 47) y no es un número
+ * redondo: con el sobrante del 150 %, un 16 % del lienzo son un 24 % de la
+ * pantalla, justo por dentro del sangrado. Más allá asomaría el borde del
+ * lienzo por abajo.
+ */
+const RECORRIDO_VAPOR = 0.16;
+let vaporGuardado = null;
 
+const humoDe = (bg, w, h) => {
+  const clave = `${w}x${h}|${bg.key}|${bg.mistColor}`;
+  if (vaporGuardado?.clave === clave) return vaporGuardado.lienzo;
+
+  const alto = Math.round(h * SOBRANTE_VAPOR);
+  // Dónde cae la lámina sobre el lienzo a MITAD del recorrido: es contra ese
+  // trozo contra el que se calcula la máscara, para que el humo denso quede
+  // donde se ve y no en el fondo del lienzo.
+  const lienzo = construirHumo(bg, w, alto, { alto: h, y: alto - h - (alto * RECORRIDO_VAPOR) / 2 });
+  if (lienzo) vaporGuardado = { clave, lienzo };
+  return lienzo;
+};
+
+/**
+ * Dibuja el humo en un lienzo propio, sin el campo de debajo.
+ *
+ * Sale de `pintarVapor` para que el vídeo pueda calcularlo UNA vez y luego
+ * limitarse a moverlo. El resultado es idéntico al de antes cuando se le piden
+ * las medidas de la lámina.
+ */
+const construirHumo = (bg, w, h, vista = null) => {
   // El humo se calcula a la MITAD de resolución y se estira al pintarlo: son
   // cuatro veces menos píxeles que evaluar —el formato vertical tiene dos
   // millones— y como además va desenfocado, el detalle que se pierde por el
@@ -765,7 +853,7 @@ const pintarVapor = (ctx, bg, w, h) => {
   const nw = Math.ceil(w / 2);
   const nh = Math.ceil(h / 2);
   const humo = lienzoAuxiliar(nw, nh);
-  if (!humo) return;
+  if (!humo) return null;
   const hctx = humo.getContext('2d');
   const datos = hctx.createImageData(nw, nh);
   const px = datos.data;
@@ -780,11 +868,23 @@ const pintarVapor = (ctx, bg, w, h) => {
   // imagen. Ver `desenfocarAlfa`: `ctx.filter` no existe en Safari de iOS.
   const alfa = new Float32Array(nw * nh);
 
+  // La MÁSCARA se mide contra la vista y el RUIDO contra el lienzo, y hace
+  // falta distinguirlos desde que el lienzo puede ser más alto que la pantalla.
+  //
+  // Si la máscara se midiera contra el lienzo, el humo denso quedaría en el
+  // fondo del lienzo —fuera de la pantalla— y en vídeo se vería un cielo vacío
+  // moviéndose. `vista` dice qué trozo del lienzo acabará ocupando la lámina a
+  // mitad del recorrido; sin él (la imagen fija) la vista ES el lienzo y todo
+  // sale exactamente como antes.
+  const vistaAlto = (vista?.alto ?? h) / 2;
+  const vistaY = (vista?.y ?? 0) / 2;
+
   for (let y = 0; y < nh; y += 1) {
     const t = y / nh;
+    const tv = (y - vistaY) / vistaAlto;
     // Denso abajo y sin nada en el tercio superior. Al cuadrado para que la
     // transición no sea una banda recta.
-    const mascara = t <= 0.18 ? 0 : Math.min(1, (t - 0.18) / 0.62) ** 2;
+    const mascara = tv <= 0.18 ? 0 : Math.min(1, (tv - 0.18) / 0.62) ** 2;
     if (mascara === 0) continue;
 
     for (let x = 0; x < nw; x += 1) {
@@ -850,7 +950,37 @@ const pintarVapor = (ctx, bg, w, h) => {
   }
 
   hctx.putImageData(datos, 0, 0);
-  ctx.drawImage(humo, 0, 0, w, h);
+  return humo;
+};
+
+const pintarVapor = (ctx, bg, w, h, t = 0) => {
+  const campo = ctx.createLinearGradient(0, 0, 0, h);
+  bg.stops.forEach((color, i) => campo.addColorStop(i / (bg.stops.length - 1), color));
+  ctx.fillStyle = campo;
+  ctx.fillRect(0, 0, w, h);
+
+  // Quieto: se calcula a la medida de la lámina y se pinta tal cual. Es el
+  // camino de la imagen fija, y no pasa por la caché para que siga siendo
+  // exactamente lo que era.
+  if (!t) {
+    const humo = construirHumo(bg, w, h);
+    if (humo) ctx.drawImage(humo, 0, 0, w, h);
+    return;
+  }
+
+  // En movimiento: el humo guardado, que es más alto que la lámina, sube. El
+  // sobrante es lo que hace que la parte de abajo —donde el humo es denso— no
+  // se vacíe por el camino. Mismo principio que el `inset: -25%` del CSS.
+  const humo = humoDe(bg, w, h);
+  if (!humo) return;
+
+  const alto = h * SOBRANTE_VAPOR;
+  const recorrido = alto * RECORRIDO_VAPOR;
+  // Empieza abajo y SUBE, que es lo que hace el humo. El punto final deja el
+  // lienzo alineado con el fondo de la lámina; el inicial, un recorrido más
+  // abajo. Con `alto - h` = medio alto de lámina y un recorrido de 0,24, la
+  // pantalla queda cubierta en los dos extremos.
+  ctx.drawImage(humo, 0, -(alto - h) + recorrido * (1 - t), w, alto);
 };
 
 const PINTORES = {
@@ -862,8 +992,19 @@ const PINTORES = {
   mist: pintarVapor,
 };
 
-const paintBackground = (ctx, bg, w, h) => {
-  (PINTORES[bg.style] || pintarDegradado)(ctx, bg, w, h);
+/**
+ * Los fondos que se mueven. Son los MISMOS cuatro que llevan `animado` y se
+ * animan con `@keyframes` en la proyección: lo que hace el vídeo es llevar esa
+ * animación al lienzo, no inventar una distinta.
+ *
+ * Los otros siete se quedan quietos diez segundos, así que el botón de vídeo
+ * sólo se ofrece con éstos.
+ */
+export const FONDOS_ANIMADOS = ['nebula', 'water', 'clouds', 'mist'];
+export const esFondoAnimado = (clave) => FONDOS_ANIMADOS.includes(getBackground(clave).key);
+
+const paintBackground = (ctx, bg, w, h, t = 0) => {
+  (PINTORES[bg.style] || pintarDegradado)(ctx, bg, w, h, t);
 
   // Viñeta: oscurece los bordes para que el texto centrado gane contraste.
   // Se aplica a todos los estilos, y por eso vive fuera de los pintores.
@@ -896,6 +1037,12 @@ export const drawVerseImage = (
     footer = 'robible.com',
     formatKey = 'story',
     backgroundKey = 'dawn',
+    /**
+     * Dónde va el fondo dentro de su bucle, de 0 a 1. Sólo lo usa el vídeo;
+     * con 0 —que es lo que pasa siempre en la imagen— el dibujo es exactamente
+     * el de antes de que existiera el vídeo.
+     */
+    t = 0,
   },
 ) => {
   const format = getFormat(formatKey);
@@ -907,7 +1054,7 @@ export const drawVerseImage = (
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, w, h);
 
-  paintBackground(ctx, bg, w, h);
+  paintBackground(ctx, bg, w, h, t);
 
   const padding = w * 0.11;
   const contentWidth = w - padding * 2;

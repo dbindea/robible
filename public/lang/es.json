@@ -440,6 +440,9 @@
       }
     },
     "share": {
+      "video_stay": "No salgas de la aplicación mientras graba: el navegador deja de dar imágenes y el vídeo sale corto.",
+      "video_make": "Crear vídeo",
+      "video_share": "Compartir el vídeo",
       "own_text_cta": "Escribe tu propio texto",
       "own_text": "Tu texto",
       "own_text_placeholder": "No esperes el milagro, sé parte del milagro",

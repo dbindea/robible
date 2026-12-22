@@ -440,6 +440,9 @@
       }
     },
     "share": {
+      "video_stay": "Stay in the app while it records: the browser stops delivering frames and the video comes out short.",
+      "video_make": "Make a video",
+      "video_share": "Share the video",
       "own_text_cta": "Write your own text",
       "own_text": "Your text",
       "own_text_placeholder": "Do not wait for the miracle, be part of it",

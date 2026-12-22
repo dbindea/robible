@@ -16,12 +16,17 @@
   import {
     IMAGE_BACKGROUNDS,
     IMAGE_FORMATS,
+    buildFileName,
     canvasToBlob,
     drawVerseImage,
     ensureFontsReady,
+    esFondoAnimado,
     getBackground,
     shareVerseImage,
   } from '../services/verse-image.service';
+  import { SEGUNDOS, compartirVideo, elegirFormato, grabarVideo } from '../services/verse-video.service';
+  import { pistaParaVideo } from '../services/music.service.js';
+  import { ttsAmbient } from '../store/ttsStore.js';
 
   export let open = false;
   export let text = '';
@@ -125,6 +130,87 @@
     if (typeof window !== 'undefined') localStorage.setItem(KEY_FORMAT, key);
   };
 
+  // ── Vídeo ─────────────────────────────────────────────────────────────────
+  //
+  // Sólo con los cuatro fondos que se mueven: los otros siete se quedarían
+  // diez segundos quietos y el vídeo parecería una foto rota.
+  //
+  // Y en DOS pulsaciones, que no es un descuido de interfaz. `MediaRecorder`
+  // graba en tiempo real, así que el clip cuesta diez segundos de reloj: no se
+  // puede pregenerar en cada cambio de la vista previa como se hace con el PNG
+  // para salvar el gesto de `navigator.share` (trampa 19). Generar primero y
+  // compartir después es lo único que conserva la hoja nativa.
+  $: hayVideo = esFondoAnimado(backgroundKey) && Boolean(elegirFormato());
+
+  let grabando = false;
+  let avanceVideo = 0;
+  let videoBlob = null;
+  let videoFormato = null;
+  let avisoVideo = '';
+
+  // Un cambio de fondo, de formato o de texto invalida el vídeo ya grabado: si
+  // no, se compartiría un clip que no es el que se está viendo.
+  $: if (backgroundKey || formatKey || text || autor) { videoBlob = null; }
+
+  const generarVideo = async () => {
+    if (grabando || !canvas) return;
+    grabando = true;
+    avanceVideo = 0;
+    videoBlob = null;
+    avisoVideo = '';
+
+    let audio = null;
+    try {
+      // La música que el usuario tenga elegida. Si es un ambiente sintetizado
+      // —o ninguno— el vídeo sale mudo, que es el lado inofensivo.
+      if ($ttsAmbient && $ttsAmbient !== 'none') {
+        audio = await pistaParaVideo($ttsAmbient, { segundos: SEGUNDOS });
+      }
+
+      const { blob: hecho, formato } = await grabarVideo({
+        lienzo: canvas,
+        segundos: SEGUNDOS,
+        audio: audio?.stream || null,
+        onAvance: (v) => { avanceVideo = v; },
+        pintar: (t) => drawVerseImage(canvas, { text, reference, versionName, autor, formatKey, backgroundKey, t }),
+      });
+
+      videoBlob = hecho;
+      videoFormato = formato;
+    } catch (e) {
+      console.warn('No se pudo grabar el vídeo:', e.message);
+      // Salirse de la aplicación durante la grabación la aborta, y conviene
+      // que el aviso lo diga: el motivo es que el navegador deja de dar
+      // fotogramas y el clip saldría de dos segundos.
+      avisoVideo = e.message === 'pagina_escondida'
+        ? $_('app.share.video_stay')
+        : '';
+      if (!avisoVideo) onResult('failed');
+    } finally {
+      audio?.detener?.();
+      grabando = false;
+      // Se deja el lienzo como estaba, o la vista previa se queda en el último
+      // fotograma del clip en vez de en la imagen que se va a compartir.
+      render();
+    }
+  };
+
+  const compartirElVideo = async () => {
+    if (!videoBlob) return;
+    try {
+      const canal = await compartirVideo(videoBlob, {
+        nombre: buildFileName(reference || text).replace(/\.png$/, ''),
+        formato: videoFormato,
+        texto: reference ? `${reference} — robible.com` : 'robible.com',
+      });
+      if (canal !== 'cancelled') onResult(canal);
+      if (canal === 'shared') onClose();
+    } catch (e) {
+      console.warn('No se pudo compartir el vídeo:', e.message);
+      onResult('failed');
+    }
+  };
+
   const share = async () => {
     if (sharing) return;
     sharing = true;
@@ -209,6 +295,10 @@
       </button>
     {/if}
 
+    {#if avisoVideo}
+      <p class="share-image__aviso" role="alert">{avisoVideo}</p>
+    {/if}
+
     <fieldset class="share-image__group">
       <legend>{$_('app.share.background')}</legend>
       <div class="share-image__swatches">
@@ -251,7 +341,24 @@
     <button type="button" class="share-image__cancel" on:click={onClose}>
       {$_('app.share.close')}
     </button>
-    <button type="button" class="share-image__submit" on:click={share} disabled={rendering || sharing}>
+
+    <!-- El vídeo va en DOS pulsaciones, y el botón lo dice: grabar cuesta diez
+         segundos de reloj, así que no se puede pregenerar como el PNG. Si se
+         generara y compartiera de un tirón, se perdería la activación del
+         gesto y acabaría descargando en vez de abrir la hoja nativa. -->
+    {#if hayVideo}
+      {#if videoBlob}
+        <button type="button" class="share-image__submit" on:click={compartirElVideo}>
+          {$_('app.share.video_share')}
+        </button>
+      {:else}
+        <button type="button" class="share-image__video" on:click={generarVideo} disabled={grabando || rendering}>
+          {grabando ? `${Math.round(avanceVideo * 100)} %` : $_('app.share.video_make')}
+        </button>
+      {/if}
+    {/if}
+
+    <button type="button" class="share-image__submit" on:click={share} disabled={rendering || sharing || grabando}>
       {rendering ? $_('app.share.preparing') : $_('app.share.share')}
     </button>
   </svelte:fragment>
@@ -289,6 +396,34 @@
     &--square {
       height: min(34vh, 17rem);
     }
+  }
+
+  // El botón de grabar. Se distingue del de compartir porque no es la acción
+  // final: deja un fichero hecho y después hay que compartirlo.
+  .share-image__video {
+    padding: 0.5rem 0.9rem;
+    border: 1px solid var(--color-accent);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--color-accent-ink, var(--color-ink));
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: progress;
+      opacity: 0.7;
+    }
+  }
+
+  .share-image__aviso {
+    margin: 0;
+    padding: 0.5rem 0.7rem;
+    border-left: 3px solid var(--color-danger, #c0392b);
+    border-radius: 0.3rem;
+    background: var(--wash-hover);
+    color: var(--color-ink);
+    font-size: 0.88rem;
   }
 
   .share-image__propio {

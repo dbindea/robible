@@ -72,6 +72,14 @@ deja escrito aquí para que no se olvide. **Falta por anotar el autor, el origen
 y la licencia de cada una**; mientras tanto, lo único verificado es lo que se
 midió del propio audio.
 
+**Y desde el 22 dic 2026 el alcance es mayor, por decisión expresa del
+propietario.** Estas pistas se mezclan en el vídeo que se genera para compartir
+(«Creează video» en el diálogo de compartir), así que ya no sólo viajan dentro
+de la PWA instalada: salen del dispositivo en un fichero que se publica en un
+estado de WhatsApp. Se le advirtió de que eso es redistribuirlas y de que choca
+con su propia regla, y respondió que se incluyeran igualmente. Queda anotado
+aquí porque es donde se mirará el día que haga falta responder por ello.
+
 Importa más de lo que parece porque estos ficheros **se redistribuyen**: viajan
 dentro de la PWA instalada, no se enlazan desde fuera.
 
