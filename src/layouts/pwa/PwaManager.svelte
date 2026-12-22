@@ -23,6 +23,7 @@
   import Icon from '../../components/Icon.svelte';
   import InstalarInsignia from '../../components/InstalarInsignia.svelte';
   import { instalar } from '../../services/pwa-install.service';
+  import { getActive as getActivePulpit } from '../../services/sermon-pulpit.service';
 
   const INSTALL_DISMISSED_KEY = 'robible:pwa-install-dismissed';
   const IOS_HELP_DISMISSED_KEY = 'robible:pwa-ios-help-dismissed';
@@ -159,9 +160,57 @@
     installPromptEvent = null;
   };
 
+  // ── Aplicar la versión nueva sola, pero sólo AL ABRIR ──────────────────────
+  //
+  // El mecanismo de actualización estaba completo y correcto —`main.js` avisa,
+  // esto escucha y `SKIP_WAITING` llega hasta el service worker— y aun así el
+  // propietario no veía las versiones nuevas en la PWA del móvil. Dos causas, y
+  // ésta es la segunda: el aviso exigía una pulsación suya, y el aviso además
+  // quedaba debajo del player (ver el comentario de `.pwa-notice`).
+  //
+  // Se aplica sola, pero NUNCA a mitad de sesión: una recarga con el Modo Amvon
+  // abierto delante de la congregación, o con la proyección puesta en la
+  // pantalla de la iglesia, es exactamente lo que no puede pasar. Al abrir no
+  // hay nada escrito todavía, así que lo único que puede estar «a medias» es
+  // una predicación que se va a restaurar en el atril.
+  //
+  // Para lo que llegue más tarde se sigue usando el aviso de siempre.
+  const VENTANA_DE_APERTURA_MS = 10_000;
+  let abiertaEn = 0;
+
+  /**
+   * Al abrir, ¿se puede recargar sin interrumpir nada?
+   *
+   * `main.js` ya redirige al Amvon si quedó uno activo hace menos de seis
+   * horas, así que para entonces la ruta suele delatarlo; se comprueban las dos
+   * cosas porque la redirección y este montaje compiten por el mismo instante.
+   */
+  const nadaAMedias = () => {
+    const ruta = window.location.pathname;
+    if (ruta.includes('/amvon') || ruta.startsWith('/proiectie')) return false;
+    return !getActivePulpit();
+  };
+
   const handleUpdateAvailable = (event) => {
     updateRegistration = event.detail?.registration || window.robibleUpdateRegistration || null;
-    isUpdateAvailable = Boolean(updateRegistration?.waiting);
+    if (!updateRegistration?.waiting) {
+      isUpdateAvailable = false;
+      return;
+    }
+
+    // `main.js` registra el service worker en el `load` de la ventana, que
+    // puede llegar DESPUÉS de este montaje: por eso «al abrir» es una ventana de
+    // tiempo y no el instante del montaje. Sin ella, la actualización que
+    // encuentra el registro un segundo más tarde se trataría como si hubiera
+    // llegado a mitad de sesión.
+    const alAbrir = abiertaEn > 0 && performance.now() - abiertaEn < VENTANA_DE_APERTURA_MS;
+
+    if (alAbrir && nadaAMedias()) {
+      applyUpdate();
+      return;
+    }
+
+    isUpdateAvailable = true;
   };
 
   const applyUpdate = () => {
@@ -175,6 +224,8 @@
 
   onMount(() => {
     const isStandalone = getStandaloneState();
+
+    abiertaEn = performance.now();
 
     handleInstallAvailable();
     handleUpdateAvailable({});
@@ -261,11 +312,30 @@
 </Modal>
 
 <style lang="scss">
+  /* El aviso vivía en `bottom: 1rem` con `z-index: 20`, y ahí NO SE VEÍA NUNCA
+     en el móvil: el player es una barra fija abajo con `z-index: 60`, así que
+     lo tapaba entero —no es que se solaparan un poco, es que quedaba detrás y
+     en el mismo sitio—. El propietario se quejó de no ver las versiones nuevas
+     en la PWA del teléfono, y éste es el candidato más directo: el aviso se
+     emitía, se montaba, y quedaba debajo del botón de leer con música.
+
+     Es el mismo choque que ya tuvo la invitación a instalar el 16 sep 2026, que
+     se resolvió pasándola a modal centrado mientras este aviso «se quedaba como
+     estaba». Aquí no vale un modal: desde que la actualización se aplica sola
+     al abrir, esto es el camino de excepción —sale sólo con el Modo Amvon, la
+     proyección o un guardado a medias— y un diálogo saltando en el atril es
+     justo lo que no puede pasar.
+
+     La reserva es la franja entera y no sólo `--player-offset`: a esa misma
+     altura viven los tres controles flotantes, y el aviso mide casi el ancho de
+     la pantalla en un móvil, así que los taparía. Es la reserva que ya hace el
+     pie (trampa 15). El z-index sube por encima del player (60) y se queda por
+     debajo de los diálogos (110), los avisos efímeros (150) y el Amvon (200). */
   .pwa-notice {
     position: fixed;
     right: 1rem;
-    bottom: 1rem;
-    z-index: 20;
+    bottom: calc(1rem + var(--floating-band) + var(--player-offset, 0px));
+    z-index: 70;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0.85rem;
@@ -273,11 +343,11 @@
     width: min(30rem, calc(100vw - 2rem));
     padding: 0.9rem;
     border: 1px solid var(--color-line-strong);
-    border-left: 0.3rem solid var(--color-blue);
+    border-left: 0.3rem solid var(--color-accent);
     border-radius: 0.35rem;
-    background: var(--color-white);
+    background: var(--color-surface);
     box-shadow: var(--box-shadow-down);
-    color: var(--color-bg-dark);
+    color: var(--color-ink);
 
     strong {
       display: block;
