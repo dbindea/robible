@@ -183,33 +183,49 @@ jobs:
             const fallos = [];
 
             const res = await fetch("https://robible.com/", { headers: h });
-            if (res.status !== 200) fallos.push(`la portada devuelve ${res.status}`);
-            if (res.headers.get("x-nf-request-id")) fallos.push("la respuesta viene del alojamiento viejo");
 
-            const html = await res.text();
-            if (!html.includes("id=\"app\"")) fallos.push("la portada no trae el casco de la aplicación");
+            // Un 403 desde el runner NO es un despliegue roto, y conviene que el
+            // mensaje lo diga: medido el 22 dic 2026, una regla de la zona corta
+            // las peticiones de GitHub Actions por IP o ASN —Actions corre en
+            // Azure— mientras el mismo User-Agent de Chrome da 200 desde una
+            // conexión doméstica. Sigue fallando a propósito: lo que no se ha
+            // podido verificar no se da por bueno. Lo que no puede pasar es que
+            // el rojo se lea como «el sitio está caído» y se aprenda a ignorar.
+            const cortadoPorLaZona = res.status === 403 && !res.headers.get("x-nf-request-id");
+            if (cortadoPorLaZona) {
+              fallos.push("robible.com devuelve 403 a este runner: lo corta una regla de Cloudflare por IP o ASN, NO el despliegue. `wrangler deploy` ya ha terminado bien y el sitio está sirviendo; lo que falta es la verificación. Arreglo: una excepción para la sonda en las reglas de la zona.");
+            } else {
+              if (res.status !== 200) fallos.push(`la portada devuelve ${res.status}`);
+              if (res.headers.get("x-nf-request-id")) fallos.push("la respuesta viene del alojamiento viejo");
 
-            const bundles = [...html.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]);
-            if (!bundles.length) fallos.push("no se encuentra ningún bundle en el HTML servido");
+              const html = await res.text();
+              if (!html.includes("id=\"app\"")) fallos.push("la portada no trae el casco de la aplicación");
 
-            for (const b of bundles) {
-              const js = await (await fetch("https://robible.com" + b, { headers: h })).text();
-              if (js.includes("127.0.0.1")) fallos.push(`${b} apunta a un localhost`);
-              if (!js.includes("robible-api.robible.workers.dev")) fallos.push(`${b} no trae la URL del backend`);
-            }
+              const bundles = [...html.matchAll(/src="(\/assets\/[^"]+\.js)"/g)].map((m) => m[1]);
+              if (!bundles.length) fallos.push("no se encuentra ningún bundle en el HTML servido");
 
-            // Una ruta de capítulo y una de metadatos: la primera la sirve la
-            // capa de assets y la segunda invoca el Worker, así que entre las
-            // dos se comprueban los dos caminos.
-            for (const ruta of ["/biblia/vdc/ioan/3", "/biblia/vdc/ioan/3/16"]) {
-              const r = await fetch("https://robible.com" + ruta, { headers: h });
-              if (r.status !== 200) fallos.push(`${ruta} devuelve ${r.status}`);
-              if (r.headers.get("x-nf-request-id")) fallos.push(`${ruta} viene del alojamiento viejo`);
+              for (const b of bundles) {
+                const js = await (await fetch("https://robible.com" + b, { headers: h })).text();
+                if (js.includes("127.0.0.1")) fallos.push(`${b} apunta a un localhost`);
+                if (!js.includes("robible-api.robible.workers.dev")) fallos.push(`${b} no trae la URL del backend`);
+              }
+
+              // Una ruta de capítulo y una de metadatos: la primera la sirve la
+              // capa de assets y la segunda invoca el Worker, así que entre las
+              // dos se comprueban los dos caminos.
+              for (const ruta of ["/biblia/vdc/ioan/3", "/biblia/vdc/ioan/3/16"]) {
+                const r = await fetch("https://robible.com" + ruta, { headers: h });
+                if (r.status !== 200) fallos.push(`${ruta} devuelve ${r.status}`);
+                if (r.headers.get("x-nf-request-id")) fallos.push(`${ruta} viene del alojamiento viejo`);
+              }
             }
 
             if (fallos.length) {
               for (const f of fallos) console.log(`::error::${f}`);
-              process.exit(1);
+              // `exitCode` y no `exit()`: con una conexión todavía abierta,
+              // `process.exit` aborta libuv y el job sale con 127 en vez de 1.
+              process.exitCode = 1;
+            } else {
+              console.log("robible.com responde correctamente y sirve el bundle recién desplegado.");
             }
-            console.log("robible.com responde correctamente y sirve el bundle recién desplegado.");
           '
