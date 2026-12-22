@@ -21,7 +21,10 @@
     drawVerseImage,
     ensureFontsReady,
     esFondoAnimado,
+    esFondoDeFoto,
+    fijarFotoPropia,
     getBackground,
+    precargarFondo,
     shareVerseImage,
   } from '../services/verse-image.service';
   import { SEGUNDOS, compartirVideo, elegirFormato, grabarVideo } from '../services/verse-video.service';
@@ -88,6 +91,105 @@
   let fontsReady = false;
   let sharing = false;
 
+  // ── Fondos de fotografía ──────────────────────────────────────────────────
+  //
+  // Son `milkyway` (la del repositorio) y `photo` (la que suba el usuario). Los
+  // dos ajustes se guardan POR FONDO y no en una pareja global: la Vía Láctea
+  // ya viene oscura y no quiere oscurecerse más, mientras que una foto propia
+  // nace a un tercio porque una playa al mediodía deja el texto blanco
+  // ilegible. Con un solo valor, elegir uno estropeaba el otro.
+  const KEY_AJUSTE = (clave, cual) => `robible:verseImage:${cual}:${clave}`;
+
+  let desenfoque = 0;
+  let oscurecer = 0;
+  /** Miniatura de la foto elegida, para pintar su botón del selector. */
+  let miniaturaFoto = '';
+  let avisoFoto = '';
+  let campoFoto;
+
+  /** Lo que acepta una foto propia. Es el tope del fichero, no del lienzo. */
+  const MAX_FOTO = 12 * 1024 * 1024;
+
+  const leerAjustes = (clave) => {
+    const bg = getBackground(clave);
+    desenfoque = Number(readPref(KEY_AJUSTE(clave, 'blur'), '0')) || 0;
+    const guardado = typeof window === 'undefined' ? null : localStorage.getItem(KEY_AJUSTE(clave, 'dark'));
+    oscurecer = guardado === null ? (bg.oscurecerPorDefecto ?? 0) : Number(guardado) || 0;
+  };
+  leerAjustes(backgroundKey);
+
+  const guardarAjuste = (cual, valor) => {
+    if (typeof window !== 'undefined') localStorage.setItem(KEY_AJUSTE(backgroundKey, cual), String(valor));
+  };
+
+  $: fondoDeFoto = esFondoDeFoto(backgroundKey);
+  $: esFotoPropia = Boolean(getBackground(backgroundKey).propia);
+
+  /**
+   * Guarda la foto que elige el usuario y la deja como fondo.
+   *
+   * No sale del dispositivo: el mismo criterio que la imagen de la pantalla en
+   * blanco del proyector. Y no se persiste entre sesiones a propósito — el
+   * texto propio ya es efímero por decisión del propietario, y una foto suya
+   * guardada sin pedirlo es más de lo que se pidió.
+   */
+  const elegirFoto = async (evento) => {
+    const fichero = evento.target?.files?.[0];
+    evento.target.value = '';
+    if (!fichero) return;
+
+    avisoFoto = '';
+    if (!String(fichero.type || '').startsWith('image/')) {
+      avisoFoto = $_('app.share.photo_bad_type');
+      return;
+    }
+    if (fichero.size > MAX_FOTO) {
+      avisoFoto = $_('app.share.photo_too_big');
+      return;
+    }
+
+    try {
+      await fijarFotoPropia(fichero);
+      miniaturaFoto = await hacerMiniatura(fichero);
+      pickBackground('photo');
+    } catch {
+      avisoFoto = $_('app.share.failed');
+    }
+  };
+
+  /**
+   * Una miniatura para el botón del selector, que mide 44 px.
+   *
+   * Pintar ahí la foto entera significaría tener un `<img>` de varios megas
+   * dentro de un cuadradito; y la URL de objeto habría que revocarla a mano
+   * (trampa 100). Un data URI de 72 px no hay que revocarlo nunca.
+   */
+  const hacerMiniatura = async (fichero) => {
+    if (typeof document === 'undefined') return '';
+    const url = URL.createObjectURL(fichero);
+    try {
+      const img = await new Promise((listo, falla) => {
+        const i = new Image();
+        i.onload = () => listo(i);
+        i.onerror = () => falla(new Error('no_carga'));
+        i.src = url;
+      });
+      const lado = 72;
+      const c = document.createElement('canvas');
+      c.width = lado;
+      c.height = lado;
+      const escala = Math.max(lado / img.width, lado / img.height);
+      const dw = img.width * escala;
+      const dh = img.height * escala;
+      c.getContext('2d').drawImage(img, (lado - dw) / 2, (lado - dh) / 2, dw, dh);
+      return c.toDataURL('image/jpeg', 0.72);
+    } catch {
+      return '';
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
   onMount(async () => {
     await ensureFontsReady();
     fontsReady = true;
@@ -101,7 +203,13 @@
     rendering = true;
     blob = null;
     try {
-      drawVerseImage(canvas, { text, reference, versionName, autor, formatKey, backgroundKey });
+      // Los fondos de fotografía hay que bajarlos antes de poder pintarlos. Con
+      // los otros nueve esto resuelve en el acto, así que no cuesta nada
+      // llamarlo siempre; y si la descarga falla, el pintor usa su degradado.
+      await precargarFondo(backgroundKey);
+      drawVerseImage(canvas, {
+        text, reference, versionName, autor, formatKey, backgroundKey, desenfoque, oscurecer,
+      });
       blob = await canvasToBlob(canvas);
     } catch (e) {
       console.warn('No se pudo generar la imagen del versículo:', e.message);
@@ -117,12 +225,26 @@
     void backgroundKey;
     void formatKey;
     void autor;
+    void desenfoque;
+    void oscurecer;
     render();
   }
 
   const pickBackground = (key) => {
     backgroundKey = key;
+    leerAjustes(key);
     if (typeof window !== 'undefined') localStorage.setItem(KEY_BACKGROUND, key);
+  };
+
+  /**
+   * El botón de la foto propia hace DOS cosas según el estado, y es a
+   * propósito: sin foto todavía, elegirla como fondo no enseñaría nada, así
+   * que abre el selector de ficheros; con una puesta, se comporta como
+   * cualquier otro fondo.
+   */
+  const tocarFotoPropia = () => {
+    if (miniaturaFoto) pickBackground('photo');
+    else campoFoto?.click();
   };
 
   const pickFormat = (key) => {
@@ -148,9 +270,19 @@
   let videoFormato = null;
   let avisoVideo = '';
 
-  // Un cambio de fondo, de formato o de texto invalida el vídeo ya grabado: si
-  // no, se compartiría un clip que no es el que se está viendo.
-  $: if (backgroundKey || formatKey || text || autor) { videoBlob = null; }
+  // Un cambio de fondo, de formato, de texto o de uno de los dos ajustes de la
+  // foto invalida el vídeo ya grabado: si no, se compartiría un clip que no es
+  // el que se está viendo. Las dependencias van con `void` y no en un `||`
+  // porque `desenfoque` vale 0 lo más del tiempo y un cero no activa nada.
+  $: {
+    void backgroundKey;
+    void formatKey;
+    void text;
+    void autor;
+    void desenfoque;
+    void oscurecer;
+    videoBlob = null;
+  }
 
   const generarVideo = async () => {
     if (grabando || !canvas) return;
@@ -161,6 +293,12 @@
 
     let audio = null;
     try {
+      // La foto, si el fondo es una. Normalmente ya está —`render()` la pide al
+      // elegir el fondo— pero pulsando deprisa se puede llegar aquí antes, y
+      // entonces salen diez segundos de vídeo con el degradado de respaldo en
+      // vez de la fotografía, sin ningún aviso.
+      await precargarFondo(backgroundKey);
+
       // La música que el usuario tenga elegida. Si es un ambiente sintetizado
       // —o ninguno— el vídeo sale mudo, que es el lado inofensivo.
       if ($ttsAmbient && $ttsAmbient !== 'none') {
@@ -172,7 +310,9 @@
         segundos: SEGUNDOS,
         audio: audio?.stream || null,
         onAvance: (v) => { avanceVideo = v; },
-        pintar: (t) => drawVerseImage(canvas, { text, reference, versionName, autor, formatKey, backgroundKey, t }),
+        pintar: (t) => drawVerseImage(canvas, {
+          text, reference, versionName, autor, formatKey, backgroundKey, t, desenfoque, oscurecer,
+        }),
       });
 
       videoBlob = hecho;
@@ -303,18 +443,91 @@
       <legend>{$_('app.share.background')}</legend>
       <div class="share-image__swatches">
         {#each IMAGE_BACKGROUNDS as bg (bg.key)}
-          <button
-            type="button"
-            class="share-image__swatch"
-            class:share-image__swatch--active={backgroundKey === bg.key}
-            style={swatchStyle(bg.key)}
-            title={$_(`app.share.backgrounds.${bg.key}`)}
-            aria-label={$_(`app.share.backgrounds.${bg.key}`)}
-            aria-pressed={backgroundKey === bg.key}
-            on:click={() => pickBackground(bg.key)}
-          ></button>
+          {#if bg.propia}
+            <!-- El de la foto propia no es una muestra más: mientras no haya
+                 ninguna elegida enseña un «+», porque un cuadradito gris no
+                 dice que ahí se puede subir algo. -->
+            <button
+              type="button"
+              class="share-image__swatch share-image__swatch--propia"
+              class:share-image__swatch--active={backgroundKey === bg.key}
+              class:share-image__swatch--vacia={!miniaturaFoto}
+              style={miniaturaFoto ? `background-image: url(${miniaturaFoto})` : swatchStyle(bg.key)}
+              title={$_('app.share.backgrounds.photo')}
+              aria-label={$_(miniaturaFoto ? 'app.share.backgrounds.photo' : 'app.share.photo_pick')}
+              aria-pressed={backgroundKey === bg.key}
+              on:click={tocarFotoPropia}
+            >
+              {#if !miniaturaFoto}<span aria-hidden="true">+</span>{/if}
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="share-image__swatch"
+              class:share-image__swatch--active={backgroundKey === bg.key}
+              style={swatchStyle(bg.key)}
+              title={$_(`app.share.backgrounds.${bg.key}`)}
+              aria-label={$_(`app.share.backgrounds.${bg.key}`)}
+              aria-pressed={backgroundKey === bg.key}
+              on:click={() => pickBackground(bg.key)}
+            ></button>
+          {/if}
         {/each}
       </div>
+
+      <!-- El campo de fichero va escondido y lo dispara el botón de arriba: un
+           `<input type=file>` desnudo no se puede vestir y rompería la fila de
+           muestras. -->
+      <input
+        bind:this={campoFoto}
+        class="share-image__fichero"
+        type="file"
+        accept="image/*"
+        tabindex="-1"
+        aria-hidden="true"
+        on:change={elegirFoto}
+      />
+
+      {#if avisoFoto}
+        <p class="share-image__aviso" role="alert">{avisoFoto}</p>
+      {/if}
+
+      <!-- Los dos ajustes, sólo con un fondo que sea una fotografía: sobre un
+           degradado no hay nada que desenfocar. Se guardan por fondo. -->
+      {#if fondoDeFoto}
+        <div class="share-image__ajustes">
+          <label class="share-image__ajuste">
+            <span>{$_('app.share.photo_blur')}</span>
+            <input
+              type="range"
+              min="0"
+              max="24"
+              step="1"
+              bind:value={desenfoque}
+              on:change={() => guardarAjuste('blur', desenfoque)}
+              style="--range-fill: {(desenfoque / 24) * 100}%"
+            />
+          </label>
+          <label class="share-image__ajuste">
+            <span>{$_('app.share.photo_darken')}</span>
+            <input
+              type="range"
+              min="0"
+              max="0.8"
+              step="0.05"
+              bind:value={oscurecer}
+              on:change={() => guardarAjuste('dark', oscurecer)}
+              style="--range-fill: {(oscurecer / 0.8) * 100}%"
+            />
+          </label>
+          {#if esFotoPropia}
+            <button type="button" class="share-image__refoto" on:click={() => campoFoto?.click()}>
+              {$_('app.share.photo_change')}
+            </button>
+            <p class="share-image__nota">{$_('app.share.photo_hint')}</p>
+          {/if}
+        </div>
+      {/if}
     </fieldset>
 
     <fieldset class="share-image__group">
@@ -517,6 +730,79 @@
       outline: 2px solid var(--color-accent);
       outline-offset: 2px;
     }
+
+    /* La foto propia. Con una elegida, la muestra ES la foto —de ahí el
+       `background-size`, que el estilo en línea sólo pone la imagen—; sin
+       ninguna, un «+» centrado y el borde discontinuo que ya dice en toda la
+       aplicación «aquí se añade algo». */
+    &--propia {
+      background-position: center;
+      background-size: cover;
+      display: grid;
+      place-items: center;
+      padding: 0;
+    }
+
+    &--vacia {
+      border-style: dashed;
+      border-color: var(--color-line-strong);
+      color: var(--color-ink-soft);
+      font-size: 1.1rem;
+      font-weight: 600;
+      line-height: 1;
+    }
+  }
+
+  /* Fuera de la vista pero NO `display: none`: ocultándolo del todo hay
+     navegadores que no abren el selector al llamar a `click()`. */
+  .share-image__fichero {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .share-image__ajustes {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-top: 0.85rem;
+  }
+
+  .share-image__ajuste {
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    align-items: center;
+    gap: 0.6rem;
+    font-size: 0.85rem;
+    color: var(--color-ink-soft);
+
+    input[type='range'] {
+      width: 100%;
+    }
+  }
+
+  .share-image__refoto {
+    align-self: flex-start;
+    padding: 0.4rem 0.8rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-pill);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: var(--transition);
+
+    &:hover {
+      background: var(--wash-hover);
+    }
+  }
+
+  .share-image__nota {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--color-ink-soft);
   }
 
   .share-image__formats {

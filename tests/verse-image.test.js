@@ -7,15 +7,21 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
+  FONDOS_DE_PANTALLA,
   IMAGE_BACKGROUNDS,
   IMAGE_FORMATS,
+  ORION,
+  backgroundCss,
   buildFileName,
   desenfocarAlfa,
   fitTextBlock,
   getBackground,
   getFormat,
+  posicionesDeOrion,
+  orionSvg,
   wrapTextLines,
 } from '../src/services/verse-image.service.js';
 
@@ -320,4 +326,149 @@ test('y no se corta a mitad de palabra', () => {
 
 test('una referencia normal sigue dando el nombre de siempre', () => {
   assert.equal(buildFileName('Ioan 3:16'), 'robible-ioan-3-16.png');
+});
+
+// ── Orión, la Vía Láctea y la foto propia (22 dic 2026) ─────────────────────
+//
+// Lo que se prueba aquí no es cómo queda —eso se mira— sino lo que se rompe en
+// silencio: unas coordenadas celestes mal convertidas, un data URI que el
+// navegador trunca sin avisar, o la foto del usuario colándose en el selector
+// de la pantalla de una iglesia.
+
+test('Orión sale dentro del lienzo y con la forma que tiene en el cielo', () => {
+  // Las coordenadas van normalizadas a [0,1] y es lo que `pintarNebulosa`
+  // supone al mapearlas: una fuera de rango sacaría esa estrella de la imagen
+  // sin que nada fallara.
+  for (const e of ORION) {
+    assert.ok(e.x >= 0 && e.x <= 1, `x fuera de rango: ${e.x}`);
+    assert.ok(e.y >= 0 && e.y <= 1, `y fuera de rango: ${e.y}`);
+    assert.ok(Number.isFinite(e.mag), 'falta la magnitud');
+    assert.match(e.color, /^#[0-9A-Fa-f]{6}$/, `color inválido: ${e.color}`);
+  }
+
+  // El cinturón son tres estrellas CASI en línea recta, y es lo que hace
+  // reconocible a Orión de un vistazo. Si alguien toca una coordenada y las
+  // desalinea, la constelación deja de leerse y no hay forma de notarlo salvo
+  // mirando. Alnitak, Alnilam y Mintaka, por ese orden.
+  const [, , mintaka, alnilam, alnitak] = ORION;
+  // Distancia de Alnilam a la recta Alnitak-Mintaka, en fracción de esa recta.
+  const dx = mintaka.x - alnitak.x;
+  const dy = mintaka.y - alnitak.y;
+  const largo = Math.hypot(dx, dy);
+  const desvio = Math.abs(dy * (alnilam.x - alnitak.x) - dx * (alnilam.y - alnitak.y)) / largo;
+  assert.ok(desvio < 0.02, `el cinturón se ha torcido: desvío ${desvio.toFixed(4)}`);
+
+  // Y Rigel tiene que ser la más brillante: es la que ancla la figura.
+  const masBrillante = ORION.reduce((a, b) => (a.mag <= b.mag ? a : b));
+  assert.equal(masBrillante.mag, 0.13, 'Rigel ha dejado de ser la más brillante');
+});
+
+test('el SVG de Orión escapa lo que un url() de CSS no admite', () => {
+  const svg = orionSvg();
+  assert.ok(svg.startsWith('url("data:image/svg+xml,'), 'no es un data URI');
+
+  // Las tres que importan. `#` es la peligrosa: sin escapar, el navegador lo
+  // lee como el principio de un fragmento y se come el SVG desde el primer
+  // color en adelante — o sea todas las estrellas, y sin ningún error.
+  const cuerpo = svg.slice('url("data:image/svg+xml,'.length, -2);
+  assert.ok(!cuerpo.includes('#'), 'hay una almohadilla sin escapar');
+  assert.ok(!cuerpo.includes('<'), 'hay un menor-que sin escapar');
+  assert.ok(!cuerpo.includes('>'), 'hay un mayor-que sin escapar');
+
+  // Y que lleve de verdad las diez estrellas: una por `<circle>`, más el halo
+  // de las nueve que no son la nebulosa.
+  const circulos = cuerpo.split('%3Ccircle').length - 1;
+  assert.equal(circulos, ORION.length * 2 - 1, 'faltan estrellas en el SVG');
+});
+
+test('la foto propia no se ofrece en la pantalla de la iglesia', () => {
+  // `FONDOS_DE_PANTALLA` es lo que pintan el Modo Proyección y la Biblia a
+  // scroll. La foto del usuario no está ahí porque la ventana del proyector es
+  // OTRO documento y tendría que leerla de la Cache API y revocar su URL de
+  // objeto en cada cambio de versículo.
+  assert.ok(IMAGE_BACKGROUNDS.some((b) => b.key === 'photo'), 'falta el fondo de foto propia');
+  assert.ok(!FONDOS_DE_PANTALLA.some((b) => b.key === 'photo'), 'la foto propia se ha colado en la proyección');
+  // Todos los demás sí: quitar uno de la proyección sin querer no da síntoma.
+  assert.equal(FONDOS_DE_PANTALLA.length, IMAGE_BACKGROUNDS.length - 1);
+});
+
+test('una fotografía da CSS distinto en la muestra y a pantalla completa', () => {
+  // Es el fallo que se evitó al añadirla: con la foto de verdad, abrir el panel
+  // de fondos se bajaba 326 KB para pintar un cuadrado de 44 px; con la
+  // miniatura a pantalla completa, un proyector enseñaría 64 px estirados.
+  const grande = backgroundCss('milkyway');
+  const chica = backgroundCss('milkyway', { muestra: true });
+  assert.notEqual(grande, chica);
+  assert.ok(grande.includes('/assets/img/fondo/'), 'la pantalla completa no usa el fichero');
+  assert.ok(!chica.includes('/assets/img/fondo/'), 'la muestra se baja el fichero entero');
+  assert.ok(chica.includes('data:image/webp'), 'la muestra no lleva su miniatura');
+
+  // Los que no son foto no cambian: el segundo argumento no puede alterarlos.
+  assert.equal(backgroundCss('ocean'), backgroundCss('ocean', { muestra: true }));
+});
+
+test('la foto del repositorio lleva el nombre versionado que exige immutable', () => {
+  // `/assets/*` se sirve con `Cache-Control: immutable` durante un año, y eso
+  // sólo vale si la URL cambia de nombre al cambiar el contenido (trampa 3).
+  // Sustituir la foto conservando el nombre dejaría a quien ya la tuviera con
+  // la vieja durante un año y sin un solo síntoma.
+  const conFichero = IMAGE_BACKGROUNDS.filter((b) => b.src);
+  assert.ok(conFichero.length > 0, 'no hay ningún fondo con fichero');
+  for (const bg of conFichero) {
+    assert.match(bg.src, /-v\d+\.[a-z0-9]+$/, `${bg.key}: el fichero no está versionado`);
+  }
+});
+
+test('los fondos retirados ya no tienen nombre en ningún idioma', () => {
+  // Quitar una clave del catálogo no rompe nada, pero deja su nombre huérfano
+  // en los cuatro ficheros de idioma (trampa 47). Y al revés es peor: un fondo
+  // sin nombre sale con la clave en crudo en el `title` del botón.
+  const claves = new Set(IMAGE_BACKGROUNDS.map((b) => b.key));
+  for (const idioma of ['ro', 'es', 'en', 'zh']) {
+    const json = JSON.parse(readFileSync(new URL(`../public/lang/${idioma}.json`, import.meta.url), 'utf8'));
+    const nombres = Object.keys(json.app.share.backgrounds);
+    assert.deepEqual(
+      nombres.filter((k) => !claves.has(k)),
+      [],
+      `${idioma}: sobran nombres de fondos retirados`,
+    );
+    assert.deepEqual(
+      [...claves].filter((k) => !nombres.includes(k)),
+      [],
+      `${idioma}: faltan nombres de fondos`,
+    );
+  }
+});
+
+test('las diez estrellas de Orión caben en los dos formatos', () => {
+  // Una estrella fuera del lienzo no da ningún error: simplemente no se pinta.
+  // Y la primera que se iría es Rigel, que es la más brillante y la que ancla
+  // la figura — ya pasó con el encuadre desplazado a la derecha, donde quedaba
+  // a cuatro píxeles del borde. El margen pedido es holgado a propósito: las
+  // brillantes llevan halo y puntas de difracción, que ocupan más que el punto.
+  for (const f of IMAGE_FORMATS) {
+    for (const e of posicionesDeOrion(f.width, f.height)) {
+      const margen = Math.min(e.px, f.width - e.px, e.py, f.height - e.py);
+      assert.ok(margen > 24, `${f.key}: una estrella de magnitud ${e.mag} se sale (margen ${Math.round(margen)}px)`);
+    }
+  }
+});
+
+test('el cinturón de Orión se queda en el tercio de arriba', () => {
+  // Es la razón de ser de `ORION_CY`, y el invariante NO es «por encima del
+  // texto»: la caja del texto arranca en 0,27h y el cinturón cae en 0,30-0,36h,
+  // así que formalmente está dentro. Lo que lo salva es que el texto se centra
+  // DENTRO de su caja, y con las cuatro a seis líneas de un versículo normal
+  // empieza más abajo. Un versículo muy largo sí lo tapará, y se acepta.
+  //
+  // Lo que se protege aquí es lo que de verdad lo rompía: tener el cinturón a
+  // media altura, donde hay texto con cualquier longitud. Centrado —que es
+  // donde estaba— caía en 0,46h y Orión dejaba de reconocerse, porque el resto
+  // de la figura puede quedar detrás pero el cinturón es LA señal.
+  const alto = 1920;
+  const cinturon = posicionesDeOrion(1080, alto).filter((e) => [2.23, 1.69, 1.77].includes(e.mag));
+  assert.equal(cinturon.length, 3, 'el cinturón ya no son tres estrellas');
+  for (const e of cinturon) {
+    assert.ok(e.py < alto * 0.4, `el cinturón ha bajado al centro (${(e.py / alto).toFixed(3)}h)`);
+  }
 });

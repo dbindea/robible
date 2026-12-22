@@ -22,7 +22,7 @@
   import { _ } from '../../services/i18n.service';
   import { applySeoMetadata } from '../../services/seo.service';
   import { getBibleVersionConfigOrDefault, selectedBibleVersion } from '../../store/stores';
-  import { IMAGE_BACKGROUNDS, backgroundCss } from '../../services/verse-image.service';
+  import { FONDOS_DE_PANTALLA, backgroundCss } from '../../services/verse-image.service';
   import { navegarA } from '../../services/navigation.service';
   import Icon from '../../components/Icon.svelte';
 
@@ -117,8 +117,8 @@
     <h2 class="seccion__titulo">{$_('app.projection_landing.f3_title')}</h2>
     <p class="seccion__texto">{$_('app.projection_landing.f3_text')}</p>
     <div class="fondos__rejilla" aria-hidden="true">
-      {#each IMAGE_BACKGROUNDS as b (b.key)}
-        <span class="fondos__muestra" style="background: {backgroundCss(b)}"></span>
+      {#each FONDOS_DE_PANTALLA as b (b.key)}
+        <span class="fondos__muestra" style="background: {backgroundCss(b, { muestra: true })}"></span>
       {/each}
     </div>
   </section>

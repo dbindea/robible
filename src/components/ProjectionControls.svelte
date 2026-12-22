@@ -15,7 +15,7 @@
   import { _ } from '../services/i18n.service';
   import { BIBLE_VERSIONS } from '../config/bible-versions.js';
   import { AMBIENCES } from '../services/music.service.js';
-  import { backgroundCss, IMAGE_BACKGROUNDS } from '../services/verse-image.service';
+  import { backgroundCss, FONDOS_DE_PANTALLA } from '../services/verse-image.service';
   import { ANIMACIONES, OCUPACION_MAXIMA, OCUPACION_MINIMA, acotarOcupacion } from '../services/projection.service';
   import { compareWithVersion, selectedBibleVersion } from '../store/stores';
 
@@ -158,12 +158,12 @@
   <div class="panel">
     <p class="panel__titulo">{$_('app.projection.panel_background')}</p>
     <div class="muestras">
-      {#each IMAGE_BACKGROUNDS as b (b.key)}
+      {#each FONDOS_DE_PANTALLA as b (b.key)}
         <button
           type="button"
           class="muestra"
           class:muestra--activa={prefs.fondo === b.key}
-          style="background: {backgroundCss(b)}"
+          style="background: {backgroundCss(b, { muestra: true })}"
           aria-label={b.key}
           aria-pressed={prefs.fondo === b.key}
           on:click={() => onFondo(b.key)}
