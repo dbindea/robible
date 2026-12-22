@@ -29,7 +29,7 @@
    *                           final engancha el capítulo siguiente, y luego el
    *                           libro siguiente.
    */
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import Icon from '../../components/Icon.svelte';
   import ProjectionControls from '../../components/ProjectionControls.svelte';
   import ProjectionSurface from '../../components/ProjectionSurface.svelte';
@@ -44,6 +44,7 @@
     leerOrigenScroll,
   } from '../../services/projection.service';
   import { getLastRead } from '../../services/reading-progress.service';
+  import { formatReference, searchReferences } from '../../services/referenceSearch.service';
   import {
     QUIETO_MS,
     enLaFranja,
@@ -366,6 +367,100 @@
     await musicService.play(destino);
     musicService.setVolume($musicVolume);
   };
+  // ── Buscar una referencia ─────────────────────────────────────────────────
+  //
+  // «Poder buscar tipo "Juan 2 4", no por palabras, sólo por versículos». El
+  // motor ya existe y se reutiliza tal cual: `searchReferences` entiende esa
+  // forma —`parseInput` trocea por espacios—, tolera erratas y abreviaturas, y
+  // tiene 34 tests contra los `bible.map.json` reales.
+  //
+  // SE LE PASA `bible` SIEMPRE. Sin ese cuarto argumento no filtra lo que no
+  // existe: medido contra la Cornilescu, «ioan 2 4» devuelve cinco sugerencias
+  // y dos son imposibles, porque 2 Ioan y 3 Ioan tienen un solo capítulo.
+  //
+  // Los nombres de libro van en el idioma de la VERSIÓN que se está leyendo,
+  // como en el panel lateral y en la consola: con la Cornilescu se escribe
+  // «ioan», no «juan».
+  //
+  // Y es un diálogo propio, NO `Modal`. Tres razones y las tres son duras:
+  // `.modal` es `z-index: 110` y la lámina `200`, los dos `fixed` y sin
+  // contexto de apilamiento intermedio, así que existiría, recibiría el foco y
+  // no se vería; `Modal` QUITA `drawer-open` del body al cerrarse y esta
+  // pantalla la necesita mientras esté montada, o vuelve la barra de
+  // desplazamiento del documento pintada encima de la lámina (trampa 87); y su
+  // cristal usa tokens de PALETA, que aquí no valen —con Lumină puesta sobre el
+  // fondo `night` saldría un panel casi blanco en mitad de una pantalla negra.
+  let buscadorAbierto = false;
+  let consulta = '';
+  let sugerencias = [];
+  let campoBusqueda = null;
+
+  const abrirBuscador = async () => {
+    buscadorAbierto = true;
+    consulta = '';
+    sugerencias = [];
+    await tick();
+    campoBusqueda?.focus();
+  };
+
+  const cerrarBuscador = () => {
+    buscadorAbierto = false;
+    consulta = '';
+    sugerencias = [];
+  };
+
+  const buscarReferencia = () => {
+    sugerencias = consulta.trim() ? searchReferences(consulta, map, 5, bible) : [];
+  };
+
+  /**
+   * Saltar al versículo elegido.
+   *
+   * La recolocación es EXPLÍCITA (`lamina.irAIndice`) y no se puede dejar en
+   * manos de la reactividad: `colocarReel` se guarda con la clave del primer
+   * versículo, así que saltar dentro del MISMO capítulo reconstruye la lista
+   * con la misma clave, el `scrollTop` no se toca y el salto no ocurre — sin
+   * dar ningún error.
+   */
+  const irAReferencia = async (match) => {
+    const capitulo = match.chapter || 1;
+    const lista = construirCapitulo(match.book, capitulo);
+    if (!lista.length) return;
+
+    // Si lo que se estaba leyendo era una búsqueda por palabras, esa lista se
+    // pierde: son versículos de libros distintos y no hay forma de volver a
+    // ellos desde aquí. Se avisa, porque desaparecer sin más parece un fallo.
+    if (!recorriendo) avisar($_('app.scroll.search_left_results'));
+
+    cerrarBuscador();
+    recorriendo = { book: match.book, chapter: capitulo };
+    pasajes = lista;
+    indice = Math.min(Math.max((match.verse || 1) - 1, 0), lista.length - 1);
+    await lamina?.irAIndice?.(indice);
+  };
+
+  /**
+   * El aviso de que se ha dejado atrás una búsqueda por palabras.
+   *
+   * El temporizador se arma al ponerlo y NO en un bloque reactivo: un `$:` que
+   * asigna a su propia dependencia es exactamente la forma de un bucle, y el
+   * analizador lo avisa con razón.
+   */
+  let avisoSalto = '';
+  let avisoTimer;
+  const avisar = (texto) => {
+    avisoSalto = texto;
+    clearTimeout(avisoTimer);
+    avisoTimer = setTimeout(() => { avisoSalto = ''; }, 4000);
+  };
+
+  const teclaEnBuscador = (e) => {
+    if (e.key === 'Enter' && sugerencias.length) {
+      e.preventDefault();
+      irAReferencia(sugerencias[0]);
+    }
+  };
+
   const fijarVolumenMusica = (valor) => {
     musicVolume.set(valor);
     musicService.setVolume(valor);
@@ -552,12 +647,22 @@
   // página, que es mover el cursor.
   const alPulsarTecla = (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
+
+    // Escape pasa SIEMPRE, también desde un campo de texto: si no, con el foco
+    // dentro del buscador no habría forma de cerrarlo con el teclado, que es
+    // justo donde está el foco al abrirlo. El resto de teclas sí se ceden al
+    // campo, para no secuestrar lo que se está escribiendo.
     const donde = e.target?.tagName;
-    if (donde === 'INPUT' || donde === 'TEXTAREA' || e.target?.isContentEditable) return;
+    const escribiendo = donde === 'INPUT' || donde === 'TEXTAREA' || e.target?.isContentEditable;
+    if (escribiendo && e.key !== 'Escape') return;
 
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (panelAbierto) panelAbierto = '';
+      // De dentro hacia fuera: primero el buscador, luego el panel abierto y
+      // sólo al final se sale de la pantalla. Con el orden al revés, cerrar el
+      // buscador te echaba de la lectura.
+      if (buscadorAbierto) cerrarBuscador();
+      else if (panelAbierto) panelAbierto = '';
       else salir();
     }
   };
@@ -587,6 +692,7 @@
 
   onDestroy(() => {
     clearTimeout(quietoTimer);
+    clearTimeout(avisoTimer);
     if (soltarPantalla) soltarPantalla();
     if (typeof document !== 'undefined') document.body.classList.remove('drawer-open');
     // La música se para al salir, igual que hace `TtsPlayer`: el servicio es un
@@ -657,6 +763,50 @@
     <Icon name="close" />
   </button>
 
+  <!-- El buscador de referencias. Diálogo propio y no `Modal`: el porqué, en
+       el comentario de `abrirBuscador`. -->
+  {#if buscadorAbierto}
+    <!-- svelte-ignore a11y-click-events-have-key-events -->
+    <!-- svelte-ignore a11y-no-static-element-interactions -->
+    <div class="velo" on:click={cerrarBuscador}></div>
+    <div
+      class="buscador"
+      role="dialog"
+      aria-modal="true"
+      aria-label={$_('app.scroll.search_reference')}
+    >
+      <input
+        bind:this={campoBusqueda}
+        bind:value={consulta}
+        on:input={buscarReferencia}
+        on:keydown={teclaEnBuscador}
+        type="text"
+        inputmode="text"
+        autocomplete="off"
+        placeholder={$_('app.scroll.search_placeholder')}
+        aria-label={$_('app.scroll.search_reference')}
+      />
+      {#if sugerencias.length}
+        <ul class="buscador__lista">
+          {#each sugerencias as s (`${s.book}-${s.chapter}-${s.verse}-${s.verseEnd ?? ''}`)}
+            <li>
+              <button type="button" on:click={() => irAReferencia(s)}>{formatReference(s)}</button>
+            </li>
+          {/each}
+        </ul>
+      {:else if consulta.trim()}
+        <p class="buscador__vacio">{$_('app.scroll.search_empty')}</p>
+      {/if}
+    </div>
+  {/if}
+
+  <!-- Dejar atrás una búsqueda por palabras no puede pasar en silencio: la
+       lista desaparece y parece un fallo. Va aquí dentro y no por el store de
+       avisos porque los avisos son `z-index: 150` y la lámina 200. -->
+  {#if avisoSalto}
+    <p class="aviso-salto" role="status">{avisoSalto}</p>
+  {/if}
+
   <!-- La misma botonera que la proyección, con lo de proyectar apagado: aquí no
        hay pantalla en negro, ni animación de entrada, ni contador de
        diapositivas. Lo que queda es cómo se ve el texto, que sí importa
@@ -671,6 +821,8 @@
     conPantallaCompleta={false}
     conProyeccion={false}
     conSalir={false}
+    conBuscador={true}
+    onBuscar={abrirBuscador}
     conMusica={true}
     ambiente={$musicPlaying}
     volumenMusica={$musicVolume}
@@ -728,6 +880,114 @@
   .salir-suelto--oculto {
     opacity: 0;
     pointer-events: none;
+  }
+
+  // ── El buscador de referencias ─────────────────────────────────────────────
+  //
+  // Colores fijos, como todo lo de esta capa: el cristal de `Modal` usa tokens
+  // de paleta (`--glass-tint`, `--glass-blur`) y aquí no hay claro ni oscuro,
+  // hay once fondos. Con Lumină puesta sobre el fondo `night`, ese cristal
+  // saldría casi blanco en mitad de una pantalla negra.
+  //
+  // El desenfoque va DENTRO de `@supports` con el fondo opaco como base: sin
+  // desenfoque, un fondo translúcido deja leer el texto de debajo a través del
+  // panel. Y es una superficie fija, que es para lo único que vale el cristal
+  // esmerilado (trampa 29) — una capa con `backdrop-filter` sobre un carrete de
+  // ciento setenta diapositivas sería otra cosa.
+  .velo {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    background: rgba(8, 10, 14, 0.55);
+
+    @supports (backdrop-filter: blur(1px)) {
+      background: rgba(8, 10, 14, 0.38);
+      backdrop-filter: blur(10px) saturate(130%);
+    }
+  }
+
+  .buscador {
+    position: absolute;
+    top: 12vh;
+    left: 50%;
+    z-index: 4;
+    width: min(26rem, calc(100vw - 2.5rem));
+    padding: 0.85rem;
+    transform: translateX(-50%);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 0.6rem;
+    background: #14181e;
+    box-shadow: 0 1.5rem 3rem rgba(0, 0, 0, 0.45);
+
+    input {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 0.4rem;
+      background: rgba(255, 255, 255, 0.06);
+      color: #f2f4f7;
+      font: inherit;
+      font-size: 1rem;
+
+      &::placeholder {
+        color: rgba(242, 244, 247, 0.5);
+      }
+
+      &:focus {
+        outline: 2px solid rgba(255, 255, 255, 0.45);
+        outline-offset: 1px;
+      }
+    }
+  }
+
+  .buscador__lista {
+    margin: 0.6rem 0 0;
+    padding: 0;
+    list-style: none;
+
+    button {
+      display: block;
+      width: 100%;
+      padding: 0.55rem 0.6rem;
+      border: 0;
+      border-radius: 0.35rem;
+      background: transparent;
+      color: #f2f4f7;
+      font: inherit;
+      // 2.75rem de alto efectivo: muy por encima del mínimo de 24 px, porque
+      // esto se pulsa con el pulgar y tumbado.
+      font-size: 0.95rem;
+      text-align: left;
+      cursor: pointer;
+
+      &:hover,
+      &:focus-visible {
+        background: rgba(255, 255, 255, 0.12);
+      }
+    }
+  }
+
+  .buscador__vacio {
+    margin: 0.6rem 0 0;
+    color: rgba(242, 244, 247, 0.62);
+    font-size: 0.9rem;
+  }
+
+  .aviso-salto {
+    position: absolute;
+    bottom: 6.5rem;
+    left: 50%;
+    z-index: 3;
+    max-width: min(26rem, calc(100vw - 2.5rem));
+    margin: 0;
+    padding: 0.55rem 0.9rem;
+    transform: translateX(-50%);
+    border-left: 3px solid #e0b24a;
+    border-radius: 0.35rem;
+    background: rgba(20, 24, 30, 0.92);
+    color: #f2f4f7;
+    font-size: 0.88rem;
+    text-align: center;
   }
 
   .pista-gesto {

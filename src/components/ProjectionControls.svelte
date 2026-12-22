@@ -57,6 +57,14 @@
    */
   export let conSalir = true;
   /**
+   * Si la barra lleva el botón de buscar una referencia. Lo enciende la Biblia
+   * a scroll; la consola de proyección no lo necesita, porque tiene su propio
+   * buscador en la franja, con resultados y columna de contexto.
+   */
+  export let conBuscador = false;
+  /** Qué hacer al pulsarlo. */
+  export let onBuscar = () => {};
+  /**
    * El fondo musical. Sólo donde se LEE: delante de una congregación nadie
    * quiere que el proyector se ponga a sonar, y la música de la pantalla de
    * lectura ya la gobierna su propio reproductor.
@@ -387,6 +395,18 @@
     title={$_('app.projection.key_size_up')}
     aria-label={$_('app.projection.key_size_up')}><Icon name="plus" /></button
   >
+  <!-- Buscar una referencia. Sólo donde se lee: la consola de proyección tiene
+       su propio buscador en la franja, con resultados y contexto. -->
+  {#if conBuscador}
+    <button
+      type="button"
+      on:click={onBuscar}
+      title={$_('app.scroll.search_reference')}
+      aria-label={$_('app.scroll.search_reference')}
+    >
+      <Icon name="search" />
+    </button>
+  {/if}
   <button
     type="button"
     class:controles__activo={panelAbierto === 'fondo'}

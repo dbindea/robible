@@ -1193,7 +1193,11 @@
     "scroll": {
       "seo_title": "Biblia en scroll | RoBible",
       "seo_description": "Lee la Biblia versículo a versículo, a pantalla completa, deslizando con el dedo.",
-      "exit": "Salir de la Biblia en scroll"
+      "exit": "Salir de la Biblia en scroll",
+      "search_reference": "Buscar una referencia",
+      "search_placeholder": "Juan 2 4",
+      "search_empty": "Ninguna referencia con ese texto.",
+      "search_left_results": "Has salido de los resultados de la búsqueda."
     }
   },
   "auth": {

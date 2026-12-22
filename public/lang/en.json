@@ -1193,7 +1193,11 @@
     "scroll": {
       "seo_title": "Scroll Bible | RoBible",
       "seo_description": "Read the Bible verse by verse, full screen, by swiping.",
-      "exit": "Leave the scroll Bible"
+      "exit": "Leave the scroll Bible",
+      "search_reference": "Find a reference",
+      "search_placeholder": "John 2 4",
+      "search_empty": "No reference matches that text.",
+      "search_left_results": "You have left the search results."
     }
   },
   "auth": {
