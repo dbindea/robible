@@ -88,8 +88,10 @@ test('los fondos con vídeo son exactamente los que se animan en la proyección'
 test('esFondoAnimado distingue, y una clave inventada no rompe', () => {
   assert.equal(esFondoAnimado('mist'), true);
   assert.equal(esFondoAnimado('water'), true);
-  assert.equal(esFondoAnimado('dawn'), false);
+  assert.equal(esFondoAnimado('ocean'), false);
   // `getBackground` cae al primero ante una clave desconocida, y el primero no
-  // es animado: lo que no puede pasar es que lance.
+  // es animado: lo que no puede pasar es que lance. `dawn` es justamente eso
+  // desde que se retiró el 22 dic 2026, así que vale de caso real.
   assert.equal(esFondoAnimado('no-existe'), false);
+  assert.equal(esFondoAnimado('dawn'), false);
 });

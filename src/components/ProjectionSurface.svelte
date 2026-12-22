@@ -19,7 +19,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { fade, fly, scale } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
-  import { backgroundCss, getBackground } from '../services/verse-image.service';
+  import { backgroundCss, getBackground, orionSvg } from '../services/verse-image.service';
   import { OCUPACION_POR_DEFECTO } from '../services/projection.service';
   import { leerImagenBlanco } from '../services/projection-blank.service';
 
@@ -354,7 +354,8 @@
   class:proyeccion--water={animado === 'water' && !enNegro}
   class:proyeccion--clouds={animado === 'clouds' && !enNegro}
   class:proyeccion--mist={animado === 'mist' && !enNegro}
-  style="--ocupacion: {ocupacion}; --fondo: {fondoCss}; --tinta: {fondo.ink}; --acento: {fondo.accent}"
+  class:proyeccion--milkyway={animado === 'milkyway' && !enNegro}
+  style="--ocupacion: {ocupacion}; --fondo: {fondoCss}; --tinta: {fondo.ink}; --acento: {fondo.accent}; --orion: {orionSvg()}"
   on:mousemove
   on:touchstart
   on:touchend
@@ -372,6 +373,17 @@
     <span class="estrellas estrellas--a" aria-hidden="true"></span>
     <span class="estrellas estrellas--b" aria-hidden="true"></span>
     <span class="estrellas estrellas--c" aria-hidden="true"></span>
+    <!-- Orión. El dibujo lo da el servicio a partir de las coordenadas
+         celestes reales, las mismas que usa el canvas: en un SVG con `viewBox`
+         para que no se estire al pasar de la pantalla apaisada de la iglesia a
+         un móvil en vertical. -->
+    <span class="orion" aria-hidden="true"></span>
+    <!-- Y las fugaces. Tres, con el ciclo largo y desfasado: lo que las hace
+         parecer de verdad es que no se repitan nunca a la vez y que pasen
+         bastante tiempo sin pasar nada. -->
+    <span class="fugaz fugaz--a" aria-hidden="true"></span>
+    <span class="fugaz fugaz--b" aria-hidden="true"></span>
+    <span class="fugaz fugaz--c" aria-hidden="true"></span>
   {/if}
 
   <!-- La pantalla en blanco con la imagen de la iglesia. Va `contain` y no
@@ -596,6 +608,166 @@
       radial-gradient(1px 1px at 79% 55%, rgba(244, 247, 255, 0.45), transparent),
       radial-gradient(1.5px 1.5px at 8% 72%, rgba(244, 247, 255, 0.5), transparent),
       radial-gradient(1px 1px at 47% 44%, rgba(244, 247, 255, 0.4), transparent);
+  }
+
+  /* Orión. El SVG llega por `--orion` desde el servicio, que lo dibuja a partir
+     de las ascensiones rectas y declinaciones reales: aquí sólo se coloca.
+
+     `auto 74%` es la clave de que no se deforme — se fija el ALTO y el ancho
+     sale solo del `viewBox`. Con `cover` o con `100% 100%` la constelación se
+     estiraría a lo ancho en la pantalla apaisada de una iglesia, que es donde
+     más se nota: el cinturón dejaría de ser tres estrellas en fila. */
+  .orion {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image: var(--orion);
+    background-repeat: no-repeat;
+    background-position: 58% 46%;
+    background-size: auto 74%;
+    will-change: opacity;
+    animation: titilar 7s ease-in-out infinite;
+    animation-delay: -2.2s;
+  }
+
+  /* ── Estrellas fugaces ──────────────────────────────────────────────────
+     Una franja fina con un degradado que se desvanece hacia atrás: eso es la
+     estela. Se mueve con `transform`, que el compositor resuelve sin repintar.
+
+     El ciclo es LARGO y la caída ocupa una porción mínima de él, que es lo que
+     hace que parezca una estrella fugaz y no un limpiaparabrisas. Los tres
+     periodos son primos entre sí por el mismo motivo que los de los fondos
+     animados (trampa 47): así no vuelven a coincidir en todo un culto. */
+  .fugaz {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 16%;
+    height: 2px;
+    pointer-events: none;
+    opacity: 0;
+    border-radius: 2px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(244, 247, 255, 0.85) 100%);
+    will-change: transform, opacity;
+  }
+
+  .fugaz--a {
+    animation: fugaz-a 23s linear infinite;
+  }
+
+  .fugaz--b {
+    width: 11%;
+    animation: fugaz-b 31s linear infinite;
+    animation-delay: -9s;
+  }
+
+  .fugaz--c {
+    width: 19%;
+    animation: fugaz-c 37s linear infinite;
+    animation-delay: -21s;
+  }
+
+  /* Cada una recorre su trozo de cielo en poco más de un segundo de un ciclo de
+     medio minuto. La rotación va DENTRO del `transform` junto a la traslación:
+     en una declaración aparte, la última gana y la estela saldría horizontal
+     mientras cae en diagonal. */
+  @keyframes fugaz-a {
+    0%,
+    4% {
+      opacity: 0;
+      transform: translate(82vw, 4vh) rotate(131deg);
+    }
+    5% {
+      opacity: 0.9;
+    }
+    8.5% {
+      opacity: 0;
+      transform: translate(52vw, 38vh) rotate(131deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(52vw, 38vh) rotate(131deg);
+    }
+  }
+
+  @keyframes fugaz-b {
+    0%,
+    3% {
+      opacity: 0;
+      transform: translate(20vw, 12vh) rotate(45deg);
+    }
+    4% {
+      opacity: 0.8;
+    }
+    6.5% {
+      opacity: 0;
+      transform: translate(46vw, 38vh) rotate(45deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(46vw, 38vh) rotate(45deg);
+    }
+  }
+
+  @keyframes fugaz-c {
+    0%,
+    2% {
+      opacity: 0;
+      transform: translate(95vw, 26vh) rotate(146deg);
+    }
+    3% {
+      opacity: 0.85;
+    }
+    6% {
+      opacity: 0;
+      transform: translate(57vw, 52vh) rotate(146deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(57vw, 52vh) rotate(146deg);
+    }
+  }
+
+  /* ── La Vía Láctea ──────────────────────────────────────────────────────
+     Es una FOTOGRAFÍA, así que no hay nada que sintetizar: lo que se mueve es
+     el encuadre, igual que en el canvas, donde la foto se dibuja a 1,07 y se
+     mece dentro de ese margen.
+
+     Lo que se anima es `transform` y NO `background-position`/`background-size`
+     — con ésos el navegador vuelve a componer la imagen entera en cada
+     fotograma, y esto se pinta a 1920×1080 en el proyector de una iglesia
+     durante una hora. Con `transform` lo resuelve el compositor.
+
+     Lleva su propia `inset: 0` en vez del `-25%` de las demás capas: aquél
+     existe para que una capa que se DESPLAZA no asome su borde, y aquí el
+     margen ya lo da el `scale`. Con los dos, la foto se vería a un 150 % de
+     cerca y de las montañas no quedaría nada. */
+  .proyeccion--milkyway::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: var(--fondo);
+    background-size: cover;
+    /* 70 % y no abajo del todo. La foto es 9:16 y la pantalla de una iglesia
+       16:9, así que el `cover` la amplía hasta dejar a la vista sólo un tercio
+       de su alto: anclada abajo, ese tercio eran LAS MONTAÑAS, con el pico
+       cortado detrás del versículo y nada de cielo. Medido a 1280×720 contra
+       100 %, 58 % y 45 %. En un móvil en vertical se ve casi la foto entera, así
+       que allí este número apenas cambia nada. */
+    background-position: 50% 70%;
+    will-change: transform;
+    animation: via-lactea 29s ease-in-out infinite;
+  }
+
+  @keyframes via-lactea {
+    0%,
+    100% {
+      transform: scale(1.07) translate(0, 0);
+    }
+    50% {
+      transform: scale(1.1) translate(-1.1%, 1.4%);
+    }
   }
 
   /* Cinco segundos de encendido a apagado y vuelta: el ciclo COMPLETO son los
