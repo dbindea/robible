@@ -413,11 +413,11 @@
       "stop": "停止",
       "speed": "节奏",
       "ambient": "背景",
-      "ambient_none": "无音乐",
-      "volume_music": "音乐",
+      "ambient_none": "静默",
+      "volume_music": "音量",
       "ambient_ebraica": "希伯来",
-      "ambient_rugaciune": "祷告",
-      "ambient_liniste": "宁静",
+      "ambient_rugaciune": "钢琴",
+      "ambient_liniste": "音乐",
       "scroll_hint": "滑动逐节阅读圣经",
       "cta_hide": "隐藏按钮",
       "cta_show": "显示按钮"
@@ -440,6 +440,14 @@
       }
     },
     "share": {
+      "video_stay": "录制时请不要离开应用：浏览器会停止输出画面，视频会变短。",
+      "video_make": "生成视频",
+      "video_share": "分享视频",
+      "own_text_cta": "写下你自己的话",
+      "own_text": "你的文字",
+      "own_text_placeholder": "不要等待神迹，成为神迹的一部分",
+      "own_author": "署名（可选）",
+      "own_author_placeholder": "你的名字",
       "eyebrow": "分享",
       "open_action": "以图片分享",
       "open_action_reference": "以图片分享 {reference}",
@@ -1141,7 +1149,7 @@
       "blank_image_hint": "用来代替黑屏。图片只留在这台电脑上，不会上传到任何地方，关闭浏览器后依然保留。",
       "blank_image_too_big": "图片太大，请选择小于 8 MB 的。",
       "blank_image_invalid": "该文件不是图片。",
-      "swipe_hint": "左右滑动可显示控件",
+      "swipe_hint": "点按屏幕或在控制条上滑动即可隐藏控件",
       "toggle_hide": "把经文从屏幕上撤下",
       "toggle_show": "重新显示经文"
     },
@@ -1193,7 +1201,11 @@
     "scroll": {
       "seo_title": "滚动读经 | RoBible",
       "seo_description": "整屏逐节阅读圣经，用手指滑动即可。",
-      "exit": "退出滚动读经"
+      "exit": "退出滚动读经",
+      "search_reference": "查找经文",
+      "search_placeholder": "约翰福音 2 4",
+      "search_empty": "没有符合的经文。",
+      "search_left_results": "已离开搜索结果。"
     }
   },
   "auth": {

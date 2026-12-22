@@ -28,6 +28,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { sellar } from '../scripts/stamp-sw.mjs';
+
 const RAIZ = path.join(import.meta.dirname, '..');
 const sw = readFileSync(path.join(RAIZ, 'public', 'sw.js'), 'utf8');
 
@@ -102,7 +104,10 @@ const MAPA = Object.fromEntries(Array.from({ length: 66 }, (_, i) => [String(i +
 // El service worker es un script clásico sin exports: se envuelve entero en una
 // función, se le inyectan los globales que en Node no existen y se recogen de
 // paso los manejadores que registra con `addEventListener`.
-const cargarSW = ({ almacen, fetch: fetchFalso }) => {
+// `fuente` se puede sustituir para ejecutar el mismo ciclo de vida contra el
+// service worker SELLADO —el que de verdad se despliega, con `CACHE_NAME`
+// reescrito por `scripts/stamp-sw.mjs`— en vez de contra el del repositorio.
+const cargarSW = ({ almacen, fetch: fetchFalso, fuente = sw }) => {
   const oyentes = {};
   const self = {
     addEventListener: (nombre, fn) => { oyentes[nombre] = fn; },
@@ -112,7 +117,7 @@ const cargarSW = ({ almacen, fetch: fetchFalso }) => {
     skipWaiting: async () => {},
   };
 
-  const cuerpo = `${sw}
+  const cuerpo = `${fuente}
 return { networkFirst, putInCache, cacheFirst, traduccionesDeRed, pareceLoPedido, esFicheroDeBiblia, ES_CACHE_VERSIONADA, CACHE_NAME, DATOS_CACHE, TOPE_NAVEGACION };`;
   const api = new Function('self', 'caches', 'fetch', cuerpo)(self, almacen.api, fetchFalso);
 
@@ -407,6 +412,74 @@ test('el logotipo que sube la iglesia sobrevive a un despliegue', async () => {
   const logo = await almacen.api.match('/__robible/projection-blank');
   assert.ok(logo, 'no se puede regenerar: si se borra, se pierde');
   assert.equal(await logo.clone().text(), 'el png de la iglesia');
+});
+
+// ── 5. El service worker SELLADO, que es el que de verdad se despliega ──────
+//
+// `scripts/stamp-sw.mjs` reescribe `CACHE_NAME` en `dist/sw.js` en cada build,
+// porque si no el fichero es byte a byte idéntico y el navegador no instala
+// nada. El riesgo de ese sellado no es el número: es la FORMA del nombre, que
+// el `activate` y el rescate filtran por lista blanca.
+//
+// Y el error se esconde un despliegue: con un nombre que no case, ÉSTE sale
+// bien —la caché anterior todavía se llama `robible-v<n>` y el rescate la
+// encuentra— y el daño aparece en el siguiente, cuando la anterior sea ya la
+// del nombre malo. Por eso el ciclo de vida se ejecuta aquí contra el fuente ya
+// sellado, en vez de fiarse de que el número suba.
+
+test('el service worker sellado sigue borrando lo viejo y rescatando las Biblias', async () => {
+  const { fuente, nombre } = sellar(sw, 1800000000);
+
+  const almacen = crearAlmacen({
+    // La versión que el usuario tenía instalada pasa a ser la anterior.
+    [ACTUAL]: {
+      '/': html('viejo'),
+      // Las dos que el service worker precachea (trampa 5). Tienen que estar
+      // las dos: si falta una, `install` intenta descargarla y la validación la
+      // rechaza con razón, que es lo que pasó al escribir este test.
+      '/data/vdc/bible.json': json(BIBLIA),
+      '/data/vdc/bible.map.json': json(MAPA),
+      '/data/rvl/bible.json': json(BIBLIA),
+      '/data/rvl/bible.map.json': json(MAPA),
+      // Ésta la descargó a mano y no está en CORE_ASSETS: si no se rescata, no
+      // la repone nadie.
+      '/data/zh_cuv/bible.json': json(BIBLIA),
+      '/data/zh_cuv/bible.map.json': json(MAPA),
+    },
+    'robible-proiectie': { '/__robible/projection-blank': new Response('el png de la iglesia') },
+  });
+
+  const pedidas = [];
+  const swSellado = cargarSW({
+    almacen,
+    fuente,
+    fetch: async (recurso) => {
+      const ruta = typeof recurso === 'string' ? recurso : recurso.url;
+      pedidas.push(new URL(ruta, ORIGEN).pathname);
+      if (ruta.endsWith('.json')) return json({});
+      return html(APP_HTML);
+    },
+  });
+
+  assert.equal(swSellado.CACHE_NAME, nombre, 'el sellado tiene que llegar al service worker cargado');
+  assert.equal(swSellado.ES_CACHE_VERSIONADA(nombre), true, 'o el activate no lo reconoce como suyo');
+
+  await swSellado.disparar('install');
+  await swSellado.disparar('activate');
+
+  assert.deepEqual(
+    almacen.nombres().sort(),
+    ['robible-datos-v1', 'robible-proiectie', nombre].sort(),
+    'la caché de la versión anterior se borra y las de nombre propio sobreviven',
+  );
+
+  const datos = almacen.contenido('robible-datos-v1');
+  assert.ok(datos.includes('/data/zh_cuv/bible.json'), 'la Biblia china tiene que sobrevivir al sellado');
+  assert.deepEqual(
+    pedidas.filter((p) => /bible(\.map)?\.json$/.test(p)),
+    [],
+    'y el despliegue no puede costar ni un byte de Biblia',
+  );
 });
 
 test('ES_CACHE_VERSIONADA sólo reconoce la forma robible-v<n>', () => {

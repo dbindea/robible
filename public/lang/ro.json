@@ -413,11 +413,11 @@
       "stop": "Oprește",
       "speed": "Ritm",
       "ambient": "Fundal",
-      "ambient_none": "fără muzică",
-      "volume_music": "Muzică",
-      "ambient_ebraica": "ebraică",
-      "ambient_rugaciune": "rugăciune",
-      "ambient_liniste": "liniște",
+      "ambient_none": "Liniște",
+      "volume_music": "Volum",
+      "ambient_ebraica": "Ebraică",
+      "ambient_rugaciune": "Pian",
+      "ambient_liniste": "Muzică",
       "scroll_hint": "Citește Biblia verset cu verset, glisând",
       "cta_hide": "Ascunde butoanele",
       "cta_show": "Arată butoanele"
@@ -440,6 +440,14 @@
       }
     },
     "share": {
+      "video_stay": "Nu ieși din aplicație în timpul înregistrării: browserul oprește imaginile și videoul iese scurt.",
+      "video_make": "Creează video",
+      "video_share": "Distribuie videoul",
+      "own_text_cta": "Scrie textul tău",
+      "own_text": "Textul tău",
+      "own_text_placeholder": "Nu aștepta minunea, fii parte din minune",
+      "own_author": "Semnătura (opțional)",
+      "own_author_placeholder": "Numele tău",
       "eyebrow": "Distribuie",
       "open_action": "Distribuie ca imagine",
       "open_action_reference": "Distribuie {reference} ca imagine",
@@ -1141,7 +1149,7 @@
       "blank_image_hint": "Apare în locul ecranului negru. Rămâne pe acest calculator — nu se trimite nicăieri — și se păstrează și după ce închizi browserul.",
       "blank_image_too_big": "Imaginea e prea mare. Alege una sub 8 MB.",
       "blank_image_invalid": "Fișierul acesta nu este o imagine.",
-      "swipe_hint": "Glisează într-o parte pentru controale",
+      "swipe_hint": "Atinge ecranul sau glisează peste bară pentru a ascunde controalele",
       "toggle_hide": "Ascunde versetul de pe ecran",
       "toggle_show": "Arată versetul pe ecran"
     },
@@ -1193,7 +1201,11 @@
     "scroll": {
       "seo_title": "Biblia la scroll | RoBible",
       "seo_description": "Citește Biblia verset cu verset, pe tot ecranul, glisând cu degetul.",
-      "exit": "Ieși din Biblia la scroll"
+      "exit": "Ieși din Biblia la scroll",
+      "search_reference": "Caută o referință",
+      "search_placeholder": "Ioan 2 4",
+      "search_empty": "Nicio referință cu acest text.",
+      "search_left_results": "Ai ieșit din rezultatele căutării."
     }
   },
   "auth": {

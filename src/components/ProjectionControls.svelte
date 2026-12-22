@@ -51,6 +51,20 @@
    */
   export let conProyeccion = true;
   /**
+   * Si la X de salir va en la barra. La Biblia a scroll la pinta suelta arriba
+   * a la derecha desde el 22 dic 2026 y pasa `false`; la consola de proyección
+   * la conserva, porque allí salir es una acción más de la consola.
+   */
+  export let conSalir = true;
+  /**
+   * Si la barra lleva el botón de buscar una referencia. Lo enciende la Biblia
+   * a scroll; la consola de proyección no lo necesita, porque tiene su propio
+   * buscador en la franja, con resultados y columna de contexto.
+   */
+  export let conBuscador = false;
+  /** Qué hacer al pulsarlo. */
+  export let onBuscar = () => {};
+  /**
    * El fondo musical. Sólo donde se LEE: delante de una congregación nadie
    * quiere que el proyector se ponga a sonar, y la música de la pantalla de
    * lectura ya la gobierna su propio reproductor.
@@ -159,25 +173,34 @@
 
     <!-- La imagen de la pantalla en blanco. Va en este panel y no en uno propio
          porque es «cómo se ve la pantalla», igual que el fondo; y va al final
-         porque se elige una vez y no se vuelve a tocar en todo el culto. -->
-    <p class="panel__titulo panel__titulo--segundo">{$_('app.projection.blank_image')}</p>
-    <div class="opciones">
-      <!-- El `input` va escondido dentro de la etiqueta: el control que pinta
-           el navegador no se puede vestir, y aquí tiene que parecerse a los
-           demás botones del panel. -->
-      <label class="opcion">
-        {selloBlanco ? $_('app.projection.blank_image_change') : $_('app.projection.blank_image_pick')}
-        <input type="file" accept="image/*" on:change={elegirImagen} />
-      </label>
-      {#if selloBlanco}
-        <button type="button" class="opcion" on:click={onQuitarBlanco}>
-          {$_('app.projection.blank_image_clear')}
-        </button>
+         porque se elige una vez y no se vuelve a tocar en todo el culto.
+
+         SÓLO PROYECTANDO, desde el 22 dic 2026. Leyendo no existe la pantalla
+         en negro —el botón del ojo ya estaba excluido—, así que esto era un
+         control muerto con tres problemas a la vez: `onImagenBlanco` es el
+         no-op por defecto, así que elegir un fichero no hacía absolutamente
+         nada, sin aviso ni error; y su propia nota de ayuda dice «aparece en
+         lugar de la pantalla en negro», que leyendo es sencillamente falso. -->
+    {#if conProyeccion}
+      <p class="panel__titulo panel__titulo--segundo">{$_('app.projection.blank_image')}</p>
+      <div class="opciones">
+        <!-- El `input` va escondido dentro de la etiqueta: el control que pinta
+             el navegador no se puede vestir, y aquí tiene que parecerse a los
+             demás botones del panel. -->
+        <label class="opcion">
+          {selloBlanco ? $_('app.projection.blank_image_change') : $_('app.projection.blank_image_pick')}
+          <input type="file" accept="image/*" on:change={elegirImagen} />
+        </label>
+        {#if selloBlanco}
+          <button type="button" class="opcion" on:click={onQuitarBlanco}>
+            {$_('app.projection.blank_image_clear')}
+          </button>
+        {/if}
+      </div>
+      <p class="panel__nota">{$_('app.projection.blank_image_hint')}</p>
+      {#if avisoBlanco}
+        <p class="panel__nota panel__nota--error" role="alert">{avisoBlanco}</p>
       {/if}
-    </div>
-    <p class="panel__nota">{$_('app.projection.blank_image_hint')}</p>
-    {#if avisoBlanco}
-      <p class="panel__nota panel__nota--error" role="alert">{avisoBlanco}</p>
     {/if}
   </div>
 {:else if panelAbierto === 'musica'}
@@ -188,6 +211,11 @@
            `TtsPlayer`: el test de i18n no las ve (trampas 34 y 77), así que
            añadir un ambiente obliga a escribir `app.tts.ambient_<clave>` en
            los cuatro idiomas y a comprobarlo en el navegador. -->
+      <!-- La marca del activo lleva además un icono. `.opcion--activa` sola es
+           un filete blanco de 1 px contra un `:hover` de un blanco al 10 %, y
+           en un móvil no hay hover que acompañe: desde el 22 dic 2026 el que
+           suena se reconoce de un vistazo. El icono va en un `<span>` propio
+           porque `class:` no compila sobre `<Icon>` (trampa 28). -->
       <button
         type="button"
         class="opcion"
@@ -195,6 +223,9 @@
         aria-pressed={ambiente === 'none'}
         on:click={() => onAmbiente('none')}
       >
+        {#if ambiente === 'none'}
+          <span class="opcion__marca" aria-hidden="true"><Icon name="check" /></span>
+        {/if}
         {$_('app.tts.ambient_none')}
       </button>
       {#each AMBIENCES as a (a.key)}
@@ -205,6 +236,9 @@
           aria-pressed={ambiente === a.key}
           on:click={() => onAmbiente(a.key)}
         >
+          {#if ambiente === a.key}
+            <span class="opcion__marca" aria-hidden="true"><Icon name="check" /></span>
+          {/if}
           {$_(`app.tts.ambient_${a.key}`)}
         </button>
       {/each}
@@ -295,13 +329,21 @@
     <span class="pista-lado pista-lado--izq" aria-hidden="true"><Icon name="arrow-left" /></span>
     <span class="pista-lado pista-lado--der" aria-hidden="true"><Icon name="arrow-right" /></span>
   {/if}
-  <button type="button" on:click={onSalir} title={textoSalir} aria-label={textoSalir}>
-    <Icon name="close" />
-  </button>
   <!-- Salir no es un ajuste: separarlo evita que el pulgar lo confunda con el
-       botón de al lado, que es el que se pulsa a menudo. -->
-  {#if lectura}
-    <span class="controles__filete" aria-hidden="true"></span>
+       botón de al lado, que es el que se pulsa a menudo.
+
+       En la Biblia a scroll ya no está aquí: desde el 22 dic 2026 va suelto
+       arriba a la derecha, que es donde el propietario lo quiere y donde no
+       comparte fila con los ajustes. Lo pinta `ScrollBible` en el `<slot>` de
+       la lámina. En la proyección se queda, porque allí la barra es una consola
+       y salir es una de sus acciones. -->
+  {#if conSalir}
+    <button type="button" on:click={onSalir} title={textoSalir} aria-label={textoSalir}>
+      <Icon name="close" />
+    </button>
+    {#if lectura}
+      <span class="controles__filete" aria-hidden="true"></span>
+    {/if}
   {/if}
   <!-- Las dos etiquetas eran la misma —«Cât din ecran umple textul»— en los dos
        botones, así que con lector de pantalla no había forma de saber cuál
@@ -353,6 +395,18 @@
     title={$_('app.projection.key_size_up')}
     aria-label={$_('app.projection.key_size_up')}><Icon name="plus" /></button
   >
+  <!-- Buscar una referencia. Sólo donde se lee: la consola de proyección tiene
+       su propio buscador en la franja, con resultados y contexto. -->
+  {#if conBuscador}
+    <button
+      type="button"
+      on:click={onBuscar}
+      title={$_('app.scroll.search_reference')}
+      aria-label={$_('app.scroll.search_reference')}
+    >
+      <Icon name="search" />
+    </button>
+  {/if}
   <button
     type="button"
     class:controles__activo={panelAbierto === 'fondo'}
@@ -825,9 +879,23 @@
     }
   }
 
+  // El filete y el relleno solos no bastaban: contra el `:hover` de al lado
+  // —un blanco al 10 % contra el 16 % de aquí— la diferencia era un borde de
+  // 1 px, y en un móvil no hay hover con el que comparar. El icono es la señal
+  // que se reconoce sin mirar dos veces, y además no depende del color.
   .opcion--activa {
     border-color: #f2f4f7;
     background: rgba(255, 255, 255, 0.16);
+  }
+
+  .opcion__marca {
+    display: inline-grid;
+    place-items: center;
+    // Marca lo que SUENA, así que hereda el verde de «está pasando algo» del
+    // resto de la aplicación sin traerse un token de paleta: este panel se
+    // pinta sobre la lámina y lleva colores fijos a propósito.
+    color: #7ee0a8;
+    --icon-size: 0.95rem;
   }
 
   // El volumen de la música.

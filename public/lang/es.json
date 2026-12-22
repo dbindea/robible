@@ -413,11 +413,11 @@
       "stop": "Parar",
       "speed": "Ritmo",
       "ambient": "Fondo",
-      "ambient_none": "sin música",
-      "volume_music": "Música",
-      "ambient_ebraica": "hebrea",
-      "ambient_rugaciune": "oración",
-      "ambient_liniste": "calma",
+      "ambient_none": "Silencio",
+      "volume_music": "Volumen",
+      "ambient_ebraica": "Hebreo",
+      "ambient_rugaciune": "Piano",
+      "ambient_liniste": "Música",
       "scroll_hint": "Lee la Biblia versículo a versículo, deslizando",
       "cta_hide": "Ocultar los botones",
       "cta_show": "Mostrar los botones"
@@ -440,6 +440,14 @@
       }
     },
     "share": {
+      "video_stay": "No salgas de la aplicación mientras graba: el navegador deja de dar imágenes y el vídeo sale corto.",
+      "video_make": "Crear vídeo",
+      "video_share": "Compartir el vídeo",
+      "own_text_cta": "Escribe tu propio texto",
+      "own_text": "Tu texto",
+      "own_text_placeholder": "No esperes el milagro, sé parte del milagro",
+      "own_author": "Firma (opcional)",
+      "own_author_placeholder": "Tu nombre",
       "eyebrow": "Compartir",
       "open_action": "Compartir como imagen",
       "open_action_reference": "Compartir {reference} como imagen",
@@ -1141,7 +1149,7 @@
       "blank_image_hint": "Aparece en lugar de la pantalla en negro. Se queda en este ordenador —no se envía a ninguna parte— y sigue ahí aunque cierres el navegador.",
       "blank_image_too_big": "La imagen es demasiado grande. Elige una de menos de 8 MB.",
       "blank_image_invalid": "Ese archivo no es una imagen.",
-      "swipe_hint": "Desliza a un lado para los controles",
+      "swipe_hint": "Toca la pantalla o desliza sobre la barra para ocultar los controles",
       "toggle_hide": "Quitar el versículo de la pantalla",
       "toggle_show": "Volver a mostrar el versículo"
     },
@@ -1193,7 +1201,11 @@
     "scroll": {
       "seo_title": "Biblia en scroll | RoBible",
       "seo_description": "Lee la Biblia versículo a versículo, a pantalla completa, deslizando con el dedo.",
-      "exit": "Salir de la Biblia en scroll"
+      "exit": "Salir de la Biblia en scroll",
+      "search_reference": "Buscar una referencia",
+      "search_placeholder": "Juan 2 4",
+      "search_empty": "Ninguna referencia con ese texto.",
+      "search_left_results": "Has salido de los resultados de la búsqueda."
     }
   },
   "auth": {

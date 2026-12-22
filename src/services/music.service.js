@@ -19,7 +19,45 @@
  * un carácter propio y reconocible, y sobre todo no competir con la lectura.
  */
 
+import { writable } from 'svelte/store';
+
+// ── Qué está sonando AHORA ────────────────────────────────────────────────────
+//
+// No es lo mismo que `$ttsAmbient`, y confundirlos ya costaba un botón que
+// mentía: `ttsAmbient` es la preferencia GUARDADA, y la barra la usaba para
+// marcar el ambiente activo. Quien salía de `/scroll` con «rugăciune» elegido
+// volvía a entrar, veía el icono de la nota macizo y el botón marcado, **y no
+// sonaba nada** — porque esa pantalla no arranca música al montarse.
+//
+// Es un store y no la función `getCurrentTrack()` que ya existía porque
+// `getCurrentTrack` lee una variable de módulo y **Svelte no reacciona a ella**
+// (CLAUDE.md, trampa 23): el marcado nunca se repintaría.
+export const musicPlaying = writable('none');
+
 // ── Ambientes ─────────────────────────────────────────────────────────────────
+//
+// LOS NOMBRES QUE SE VEN EN PANTALLA NO SON ESTAS CLAVES, y desde el 22 dic
+// 2026 están deliberadamente CRUZADOS. Las etiquetas viven en
+// `app.tts.ambient_<clave>` de los cuatro ficheros de idioma, y son:
+//
+//     'none'      (silencio, no está aquí)  →  «Liniște» / Silencio
+//     'ebraica'                             →  «Ebraică» / Hebreo
+//     'rugaciune'                           →  «Pian» / Piano
+//     'liniste'                             →  «Muzică» / Música
+//
+// Sí: la clave `liniste` se enseña como «Muzică» y el silencio se llama
+// «Liniște». Leído aquí parece un error y NO LO ES — es lo que pidió el
+// propietario. No «arregles» la incoherencia renombrando las claves:
+//
+//   · `robible:tts:ambient` guarda la clave literal, y `migrateAmbience` manda
+//     a `'none'` cualquier valor que no reconozca. Quien tuviera `liniste`
+//     guardado se encontraría la música apagada sin explicación.
+//   · Peor: crear un `liniste` que signifique SILENCIO sería un valor válido
+//     para `migrateAmbience`, así que quien tenía música se quedaría mudo y
+//     nada fallaría.
+//   · Y los MP3 se llaman como la clave (`/assets/audio/<clave>.mp3`), así que
+//     renombrarla da un 404 que `loadTrack` resuelve cayendo a la SÍNTESIS sin
+//     avisar: el usuario oiría osciladores en vez de la pista.
 //
 // `url`          ruta de la pista, si algún día existe. Si no está, se sintetiza.
 // `octave`       registro base: más bajo = más envolvente y menos presente.
@@ -89,6 +127,92 @@ export const AMBIENCES = [
 ];
 
 export const getAmbience = (key) => AMBIENCES.find((a) => a.key === key) || null;
+
+/**
+ * Qué ambiente queda al pulsar uno: el mismo que suena lo APAGA.
+ *
+ * Función aparte porque la regla tiene una sutileza que se olvida al leerla en
+ * medio de un manejador: se compara contra lo que está SONANDO, no contra lo
+ * elegido. Al entrar en la pantalla de lectura la preferencia guardada puede
+ * decir «rugaciune» sin que suene nada —no se arranca música al montar—, y
+ * comparando contra ella el primer toque «apagaría» algo que nunca estuvo
+ * encendido.
+ *
+ * El apagado no se puede poner dentro de `play()`: ahí vive la guarda
+ * `currentTrack === key && (sourceNode || progressionTimer)` que convierte la
+ * segunda llamada en un no-op, y esa guarda lleva las protecciones anti-race
+ * de la trampa 12. El interruptor es cosa de quien llama.
+ *
+ * @param {string} pedido  la clave que se acaba de pulsar
+ * @param {string} sonando la que está sonando ahora mismo
+ * @returns {string} la clave que hay que poner: 'none' para callar
+ */
+export const siguienteAmbiente = (pedido, sonando) =>
+  (pedido === 'none' || pedido === sonando ? 'none' : pedido);
+
+/**
+ * Una pista de audio con el ambiente dado, para grabarla en un vídeo.
+ *
+ * Monta un grafo APARTE y efímero. No se engancha el que está sonando, y no es
+ * una preferencia estética:
+ *
+ *   · es compartido con la pantalla de lectura y con `/scroll`;
+ *   · `voiceGain` tiene 1,5 s de fundido de entrada, así que el vídeo
+ *     empezaría subiendo de volumen;
+ *   · `musicGain` lleva el nivel que dejó el usuario, que puede ser cero;
+ *   · y `pause()` llama a `suspend()`, que CONGELA el reloj del contexto
+ *     (trampa 12): una grabación colgada de él se quedaría muda sin más.
+ *
+ * Sólo funciona con los ambientes que tienen fichero. Los sintetizados se
+ * quedan fuera a propósito: reproducir una progresión de osciladores durante la
+ * grabación obligaría a duplicar aquí todo el motor de síntesis.
+ *
+ * @returns {Promise<{stream: MediaStream, detener: () => void}|null>}
+ */
+export const pistaParaVideo = async (clave, { segundos = 10, volumen = 0.5 } = {}) => {
+  const ambience = getAmbience(clave);
+  if (!ambience || typeof AudioContext === 'undefined') return null;
+
+  const contexto = new AudioContext();
+  try {
+    const respuesta = await fetch(ambience.url);
+    if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+    const buffer = await contexto.decodeAudioData(await respuesta.arrayBuffer());
+
+    const destino = contexto.createMediaStreamDestination();
+    const ganancia = contexto.createGain();
+    ganancia.connect(destino);
+
+    const fuente = contexto.createBufferSource();
+    fuente.buffer = buffer;
+    fuente.loop = true;
+    fuente.connect(ganancia);
+
+    // Entra y sale con un fundido corto. Un vídeo que empieza y acaba a pelo
+    // suena a corte, y el de `play()` dura 1,5 s — demasiado para diez.
+    const ahora = contexto.currentTime;
+    const fundido = 0.6;
+    ganancia.gain.setValueAtTime(0, ahora);
+    ganancia.gain.linearRampToValueAtTime(volumen, ahora + fundido);
+    ganancia.gain.setValueAtTime(volumen, ahora + segundos - fundido);
+    ganancia.gain.linearRampToValueAtTime(0, ahora + segundos);
+
+    fuente.start(0);
+
+    return {
+      stream: destino.stream,
+      detener: () => {
+        try { fuente.stop(); } catch { /* ya parada */ }
+        contexto.close().catch(() => {});
+      },
+    };
+  } catch {
+    // Sin fichero no hay audio, y el vídeo se graba mudo. No es un error:
+    // `ebraica` se sintetiza y no tiene MP3 (trampa 12).
+    contexto.close().catch(() => {});
+    return null;
+  }
+};
 
 /**
  * Traduce el valor guardado en localStorage al catálogo actual.
@@ -345,6 +469,13 @@ export async function play(track = 'liniste') {
   stop();
   currentTrack = key;
 
+  // Se marca AQUÍ y no al final: debajo hay un `await loadTrack()` que la
+  // primera vez descarga un MP3 de 3 MB, y marcar sólo al acabar dejaba el
+  // botón sin responder unos segundos justo después de pulsarlo. Si otra
+  // llamada se adelanta durante esa espera, habrá pasado por `stop()` y habrá
+  // puesto la suya, así que el valor que queda es siempre el último pedido.
+  musicPlaying.set(key);
+
   const buffer = await loadTrack(ambience);
 
   // stop() pudo haberse llamado mientras se descargaba
@@ -411,6 +542,7 @@ export function stop() {
   clearSynthVoices();
   currentTrack = 'none';
   progressionIndex = 0;
+  musicPlaying.set('none');
 
   if (!salida) return;
 

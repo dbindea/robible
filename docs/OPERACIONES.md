@@ -140,12 +140,17 @@ Alta del dominio, una sola vez: en Resend → *Domains* → añadir `robible.com
 
 ## Release del service worker
 
-Cualquier cambio en `public/sw.js` o en la lista de assets precacheados exige:
+**El bump ya no se hace a mano: lo hace el build** (22 dic 2026). `npm run build` termina con `node scripts/stamp-sw.mjs`, que reescribe `CACHE_NAME` en **`dist/sw.js`** —nunca en `public/sw.js`— con `robible-v<segundos de la época>`.
 
-1. Bumpear `CACHE_NAME` en [public/sw.js](../public/sw.js) (hoy `robible-v19`). Es la **única** fuente de verdad de la versión de cache.
-2. Anotar la versión nueva en `ROADMAP.md`.
+Por qué se automatizó: un navegador instala un service worker nuevo sólo si el fichero cambia de **bytes**, y `public/sw.js` es estático. Medido en el historial, `robible-v43` el 17 nov y `robible-v44` el 16 dic: un mes con varios despliegues y el mismo nombre de caché, así que quien tuviera la PWA instalada no recibía nada. El propietario lo vivió como «en cada despliegue tengo que purgar para ver la versión nueva».
 
-`activate` borra todas las caches cuyo nombre no coincida con `CACHE_NAME`, así que el bump es lo que fuerza la actualización en las PWA instaladas. Sin bump, un usuario con la app instalada puede quedarse indefinidamente en la versión vieja.
+Lo que hay que saber si se toca:
+
+- **El número tiene que seguir siendo un número.** `activate` y el rescate de las Biblias filtran las claves por lista blanca con la forma exacta `/^robible-v\d+$/`. Un hash en el nombre queda invisible para los dos — y **no falla en ese despliegue sino en el siguiente**, cuando esa caché sea la anterior: entonces el rescate la salta y el bump cuesta 9,8 MB de descarga. `scripts/stamp-sw.mjs` lo rechaza antes de escribir nada.
+- **`public/sw.js` sigue siendo la fuente de verdad** y el suelo editable a mano. Es de donde `tests/sw-cache-resiliencia.test.js` saca la versión en vez de escribirla.
+- La actualización **se aplica sola al abrir** si no hay nada a medias (ni Modo Amvon ni proyección); en cualquier otro caso sale el aviso de `PwaManager` y lo acepta el usuario.
+
+Lo vigilan `tests/sw-sellado.test.js` (incluido que el build siga llamando al sellado) y un caso de `tests/sw-cache-resiliencia.test.js` que ejecuta `install` y `activate` contra el fuente ya sellado.
 
 ## Analytics
 
@@ -196,11 +201,12 @@ wrangler d1 execute robible-db --remote --command "DELETE FROM users WHERE nickn
 
 | Síntoma | Comprobar |
 |---|---|
-| La app funciona pero no sincroniza entre dispositivos | `VITE_API_BASE_URL` en Netlify. Sin ella se cae a localStorage sin avisar |
+| La app funciona pero no sincroniza entre dispositivos | `VITE_API_BASE_URL`. Vive en `.env.production`, que **va al repo** — ya no hay panel que compile. Sin ella se cae a localStorage sin avisar |
 | Errores CORS en consola | El origen debe estar en `ALLOWED_ORIGIN` de `wrangler.toml`, y redesplegado |
 | `401 invalid_or_expired_token` | La sesión se valida contra la tabla `auth_sessions`, no solo por firma. Un logout o una rotación de `JWT_SECRET` la revocan |
 | `429` con `Retry-After` | Rate limit: 30/min y 500/h por IP y endpoint. Ajustable en `wrangler.toml` |
-| Los usuarios no ven los cambios tras un deploy | ¿Se bumpeó `CACHE_NAME` del SW? |
+| Los usuarios no ven los cambios tras un deploy | Desde el 22 dic el bump de `CACHE_NAME` lo hace el build. Comprobar que `dist/sw.js` trae un número distinto al del despliegue anterior y que el paso `stamp-sw` sigue en el `build` de `package.json`. Y que el job `desplegar` haya terminado: tarda varios minutos y antes Netlify publicaba al mergear |
+| En la PWA del móvil sigue la versión de antes | El aviso de `PwaManager` estuvo tapado por el player hasta el 22 dic (z-index 20 contra 60). Hoy se aplica sola al abrir salvo con el Modo Amvon o la proyección puestos |
 | Un recurso externo no carga en producción y sí en local | La CSP no lo incluye, en los tres sitios que la declaran |
 | Se entra en la cuenta pero no sincroniza, y leer la Biblia va bien | El bundle salió apuntando a `127.0.0.1`. Compilar con `.env.production` presente y volver a desplegar |
 | Un cambio mergeado a `master` no aparece en producción | Mirar el job `desplegar` de Actions. Si no llegó a arrancar, falló `verificar`; si falló él, el error dice cuál de las dos guardas saltó |

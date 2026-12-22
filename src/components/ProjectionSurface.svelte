@@ -59,6 +59,18 @@
   export let versiculos = null;
   /** Avisa de qué versículo ha quedado a la vista al desplazarse. */
   export let onVisible = () => {};
+  /**
+   * Avisa de CADA evento de desplazamiento, no sólo de los que cambian de
+   * versículo. Lo usa `/scroll` para saber si el carrete se está moviendo; la
+   * proyección no lo pasa y se queda en el no-op.
+   */
+  export let onScroll = () => {};
+  /**
+   * Si se pinta la hora arriba a la derecha. La proyección sí; la Biblia a
+   * scroll no, porque ahí esa esquina es de la X de salir y la hora no hace la
+   * falta que hace en el atril.
+   */
+  export let conReloj = true;
 
   $: esReel = Array.isArray(versiculos) && versiculos.length > 0;
 
@@ -87,6 +99,14 @@
    */
   const alDesplazar = () => {
     if (!esReel || !cajaReel) return;
+
+    // `onScroll` salta en CADA evento y `onVisible` sólo cuando cambia el
+    // versículo. Son cosas distintas y `/scroll` necesita las dos: para
+    // distinguir un toque deliberado del que se da para FRENAR un carrete en
+    // inercia hace falta saber si se estaba moviendo, y entre dos versículos
+    // encajados hay muchos eventos de desplazamiento y ningún cambio de índice.
+    onScroll();
+
     const alto = cajaReel.clientHeight || 1;
     const visible = Math.round(cajaReel.scrollTop / alto);
     if (visible === ultimoVisible) return;
@@ -119,6 +139,26 @@
   };
 
   $: if (esReel) colocarReel(versiculos[0]?.clave);
+
+  /**
+   * Recoloca el carrete a la fuerza, en el índice que haya ahora.
+   *
+   * Hace falta porque `colocarReel` se guarda con `claveBase` y NO actúa si la
+   * clave del primer versículo no cambia. Esa guarda es correcta —sin ella,
+   * enganchar el capítulo siguiente se pelearía con el dedo del usuario— pero
+   * deja fuera el caso de saltar a otro versículo DEL MISMO capítulo, que es lo
+   * que hace el buscador de referencias la mitad de las veces: la lista se
+   * reconstruye con la misma clave inicial, el `scrollTop` no se toca y el
+   * siguiente evento de desplazamiento devuelve el índice a donde estaba. El
+   * salto simplemente no ocurre, y no da ningún error.
+   */
+  export const irAIndice = async (destino) => {
+    await tick();
+    const caja = cajaReel;
+    if (!caja) return;
+    ultimoVisible = destino;
+    caja.scrollTop = destino * caja.clientHeight;
+  };
 
   $: fondo = getBackground(fondoKey);
   $: fondoCss = backgroundCss(fondo);
@@ -414,8 +454,13 @@
        desaparece con la pantalla en negro, que existe justamente para que no
        se vea nada. -->
   <!-- La hora, arriba a la derecha y tenue como la marca. Desaparece con la
-       pantalla en negro, que existe para que no se vea nada. -->
-  {#if !enNegro && hora}
+       pantalla en negro, que existe para que no se vea nada.
+
+       Y NO SE PINTA LEYENDO (22 dic 2026): el reloj se puso para el atril,
+       donde saber la hora es media razón de que un culto acabe a tiempo. En el
+       sofá no hace esa falta —el móvil ya la trae arriba— y esa esquina la
+       necesita la X de salir, que antes vivía en la barra. -->
+  {#if conReloj && !enNegro && hora}
     <p class="reloj" aria-hidden="true">{hora}</p>
   {/if}
 
@@ -870,6 +915,13 @@
     // lados desde que se retiraron las flechas de capítulo, así que cualquier
     // desplazamiento horizontal sólo puede ser un accidente del pulgar.
     overflow-x: hidden;
+    // El rebote se queda DENTRO del carrete. Sin esto, en Android tirar hacia
+    // abajo estando en el primer versículo puede disparar el «pull to refresh»
+    // del navegador: la página se recarga y se pierde el punto de lectura —el
+    // origen de vuelta sobrevive en `sessionStorage`, pero por dónde ibas no—.
+    // `ChapterPicker` y `Compare` ya lo llevaban; este carrete era el único
+    // contenedor desplazable del proyecto sin ello.
+    overscroll-behavior-y: contain;
     // Una pantalla por versículo, encajada: es lo que hace que se lea como un
     // pase y no como una página larga en la que el texto se parte por la mitad.
     scroll-snap-type: y mandatory;
