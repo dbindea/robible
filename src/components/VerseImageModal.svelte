@@ -16,6 +16,7 @@
   import {
     IMAGE_BACKGROUNDS,
     IMAGE_FORMATS,
+    backgroundCss,
     buildFileName,
     canvasToBlob,
     drawVerseImage,
@@ -204,7 +205,7 @@
     blob = null;
     try {
       // Los fondos de fotografía hay que bajarlos antes de poder pintarlos. Con
-      // los otros nueve esto resuelve en el acto, así que no cuesta nada
+      // los demás esto resuelve en el acto, así que no cuesta nada
       // llamarlo siempre; y si la descarga falla, el pintor usa su degradado.
       await precargarFondo(backgroundKey);
       drawVerseImage(canvas, {
@@ -254,8 +255,8 @@
 
   // ── Vídeo ─────────────────────────────────────────────────────────────────
   //
-  // Sólo con los cuatro fondos que se mueven: los otros siete se quedarían
-  // diez segundos quietos y el vídeo parecería una foto rota.
+  // Sólo con los fondos que se mueven: los demás se quedarían diez segundos
+  // quietos y el vídeo parecería una foto rota.
   //
   // Y en DOS pulsaciones, que no es un descuido de interfaz. `MediaRecorder`
   // graba en tiempo real, así que el clip cuesta diez segundos de reloj: no se
@@ -378,14 +379,21 @@
 
   // Muestra de cada fondo en el selector.
   //
-  // Los fondos que sólo son un degradado se dibujan con sus `stops`. Los que
-  // tienen dibujo propio traen su `swatch` en CSS: con los `stops` a secas,
-  // «aurora» y «rays» saldrían como dos rectángulos oscuros idénticos y no se
-  // podría elegir entre ellos sin abrir la vista previa uno a uno.
-  const swatchStyle = (key) => {
-    const bg = getBackground(key);
-    return `background: ${bg.swatch || `linear-gradient(140deg, ${bg.stops.join(', ')})`};`;
-  };
+  // Delega en `backgroundCss` con `muestra`, que es lo que ya hacen el panel de
+  // la proyección y la rejilla de `/proiectie-biserici`. Antes leía `bg.swatch`
+  // a pelo, y eso se quedó corto en cuanto un fondo necesitó DOS versiones de
+  // su dibujo:
+  //
+  //   · el desierto trae una reducción propia (`muestra`), porque la de
+  //     pantalla completa encogida cuarenta veces deja la luna en 0,8 px;
+  //   · la orilla reparte sus motivos entre el fondo del div y las capas
+  //     animadas, así que sin pasar por aquí la pastilla anunciaría «Orilla con
+  //     palmeras» con una playa sin una sola palmera.
+  //
+  // De paso, los cuatro degradados ganan su halo, su bokeh y la viñeta, que es
+  // lo que de verdad lleva la imagen generada: la muestra pasa a ser más fiel,
+  // no menos.
+  const swatchStyle = (key) => `background: ${backgroundCss(getBackground(key), { muestra: true })};`;
 </script>
 
 <Modal

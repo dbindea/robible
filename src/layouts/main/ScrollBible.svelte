@@ -746,7 +746,7 @@
        sobre `clouds`, un glifo suelto desaparece a ratos. Lo que vale sobre los
        once con UNA sola regla es repetir el tratamiento de la propia barra, la
        píldora oscura, que es justo lo que ella hace y por el mismo motivo. Y
-       no depende de que los once `ink` sean correctos, cosa que no vigila
+       no depende de que todos los `ink` sean correctos, cosa que no vigila
        ningún test: `tests/contrast.test.js` sólo mide las cinco paletas.
 
        Su visibilidad es la MISMA variable que la de la barra, sin temporizador
@@ -848,7 +848,7 @@
 
   // La X de salir, suelta arriba a la derecha. Repite la píldora de la barra
   // —mismo fondo, mismo borde, misma tinta— porque es lo único que garantiza
-  // que se lea sobre los once fondos sin escribir una regla por fondo. Esa
+  // que se lea sobre todos los fondos sin escribir una regla por fondo. Esa
   // esquina está libre porque el reloj no se pinta leyendo (`conReloj={false}`).
   .salir-suelto {
     position: absolute;
@@ -886,7 +886,7 @@
   //
   // Colores fijos, como todo lo de esta capa: el cristal de `Modal` usa tokens
   // de paleta (`--glass-tint`, `--glass-blur`) y aquí no hay claro ni oscuro,
-  // hay once fondos. Con Lumină puesta sobre el fondo `night`, ese cristal
+  // hay muchos fondos. Con Lumină puesta sobre el fondo `night`, ese cristal
   // saldría casi blanco en mitad de una pantalla negra.
   //
   // El desenfoque va DENTRO de `@supports` con el fondo opaco como base: sin

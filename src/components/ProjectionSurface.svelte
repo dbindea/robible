@@ -19,7 +19,7 @@
   import { onDestroy, onMount, tick } from 'svelte';
   import { fade, fly, scale } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
-  import { backgroundCss, getBackground, orionSvg } from '../services/verse-image.service';
+  import { backgroundCss, capasDeOrilla, getBackground, orionSvg } from '../services/verse-image.service';
   import { OCUPACION_POR_DEFECTO } from '../services/projection.service';
   import { leerImagenBlanco } from '../services/projection-blank.service';
 
@@ -162,9 +162,8 @@
 
   $: fondo = getBackground(fondoKey);
   $: fondoCss = backgroundCss(fondo);
-  // La clave del fondo animado, si lo es: 'nebula', 'water', 'clouds' o
-  // 'mist'. Enciende la capa de abajo; el resto de fondos no tienen ninguna y
-  // no pagan nada por ello.
+  // La clave del fondo animado, si lo es. Enciende la capa de abajo; el resto
+  // de fondos no tienen ninguna y no pagan nada por ello.
   $: animado = fondo?.animado || '';
 
   /**
@@ -353,9 +352,12 @@
   class:proyeccion--nebula={animado === 'nebula' && !enNegro}
   class:proyeccion--water={animado === 'water' && !enNegro}
   class:proyeccion--clouds={animado === 'clouds' && !enNegro}
+  class:proyeccion--shore={animado === 'shore' && !enNegro}
   class:proyeccion--mist={animado === 'mist' && !enNegro}
+  class:proyeccion--desert={animado === 'desert' && !enNegro}
   class:proyeccion--milkyway={animado === 'milkyway' && !enNegro}
-  style="--ocupacion: {ocupacion}; --fondo: {fondoCss}; --tinta: {fondo.ink}; --acento: {fondo.accent}; --orion: {orionSvg()}"
+  style="--ocupacion: {ocupacion}; --fondo: {fondoCss}; --tinta: {fondo.ink}; --acento: {fondo.accent}; --orion: {orionSvg()}; --crestas: {capasDeOrilla()
+    .crestas}; --espuma: {capasDeOrilla().espuma}; --palmeras: {capasDeOrilla().palmeras}"
   on:mousemove
   on:touchstart
   on:touchend
@@ -384,6 +386,47 @@
     <span class="fugaz fugaz--a" aria-hidden="true"></span>
     <span class="fugaz fugaz--b" aria-hidden="true"></span>
     <span class="fugaz fugaz--c" aria-hidden="true"></span>
+  {/if}
+
+  <!-- Las palmeras de la orilla. Son un elemento de verdad y no un pseudo
+       porque `.proyeccion` sólo tiene dos y en este fondo las dos están
+       ocupadas por el agua, igual que le pasa a la nebulosa. Y llevan
+       `z-index: 1` porque una `::after` se pinta DESPUÉS de cualquier hijo:
+       sin él, la espuma cruzaría los troncos por delante.
+
+       El dibujo lo da el servicio a partir de la MISMA tabla que usa el canvas
+       —tronco, ocho hojas, inclinación y comba—, y trae dentro su anclaje y su
+       tamaño: el margen va metido en el `viewBox`, que es lo que hace que el
+       pie caiga en el mismo sitio en la pantalla apaisada de la iglesia y en un
+       móvil en vertical, sin que la palmera se estire. Es el mismo problema que
+       resolvió el `auto 74%` de Orión.
+
+       Tiene que ir ANTES de `.reel`, que lleva el mismo `z-index`: entre dos
+       capas con el mismo valor decide el orden del árbol, así que movido
+       después, las palmeras taparían el versículo. -->
+  {#if animado === 'shore' && !enNegro}
+    <span class="palmeras" aria-hidden="true"></span>
+  {/if}
+
+  <!-- El cielo del desierto: estrellas y fugaces. El resto del dibujo —luna,
+       arena, cresta, cactus y sus sombras— es ESTÁTICO y va dentro de `--fondo`,
+       así que aquí sólo están las capas que se mueven. Las dos pseudo del fondo
+       se las llevan el claro de luna y la calima.
+
+       Las estrellas comparten la clase `.estrellas` con las de la nebulosa —el
+       sitio y el titileo son los mismos— y traen sus propias posiciones: las de
+       allí bajan hasta el 88 % y aquí el punto más alto de la cresta está en el
+       60,8 %, así que la mitad saldrían enterradas en la arena. -->
+  {#if animado === 'desert' && !enNegro}
+    <span class="estrellas estrellas--d" aria-hidden="true"></span>
+    <span class="estrellas estrellas--e" aria-hidden="true"></span>
+    <span class="estrellas estrellas--f" aria-hidden="true"></span>
+    <!-- Y las fugaces, que es lo que se pidió. Ninguna sale del cuadrante de la
+         luna: una fugaz saliendo del halo no se lee como una fugaz, se lee como
+         un defecto. -->
+    <span class="fugaz fugaz--d" aria-hidden="true"></span>
+    <span class="fugaz fugaz--e" aria-hidden="true"></span>
+    <span class="fugaz fugaz--f" aria-hidden="true"></span>
   {/if}
 
   <!-- La pantalla en blanco con la imagen de la iglesia. Va `contain` y no
@@ -540,12 +583,17 @@
   .proyeccion--water::after,
   .proyeccion--clouds::before,
   .proyeccion--clouds::after,
+  .proyeccion--shore::before,
+  .proyeccion--shore::after,
   .proyeccion--mist::before,
-  .proyeccion--mist::after {
+  .proyeccion--mist::after,
+  .proyeccion--desert::before,
+  .proyeccion--desert::after {
     content: '';
     position: absolute;
     // Se sale del marco por los cuatro lados para que al desplazarse no asome
-    // ningún borde de la capa.
+    // ningún borde de la capa. Las cuatro capas de la orilla y del desierto lo
+    // pisan con `inset: 0` y allí está explicado por qué.
     inset: -25%;
     pointer-events: none;
     will-change: transform;
@@ -919,6 +967,142 @@
     }
   }
 
+  /* ── Orilla del mar ─────────────────────────────────────────────────────
+     Aquí NO hay ni un data URI: las tres capas llegan por `--crestas`,
+     `--espuma` y `--palmeras`, que el servicio genera desde las mismas
+     funciones que usa el pintor del canvas. Es el camino de `--orion` llevado
+     al final, y la razón es la de siempre: una curva escrita a mano en los dos
+     sitios se separa el día que alguien corrija una de las dos, y eso no se ve
+     hasta el culto.
+
+     El reparto de motivos no es decorativo, es LA regla de este fondo: lo que
+     se mueve vive sólo aquí, lo que no se mueve vive sólo en el fondo del div
+     (cielo, sol, mar y arena). Nada se pinta en los dos. `water` sí lo hace
+     —sus crestas están en el `swatch` y en su `::before`, a escalas
+     horizontales distintas— y se le ve: cada ola es una pareja de líneas que se
+     separa al deslizarse. Aquí la arena lleva la línea de agua y ningún filo
+     blanco, y el filo lo pone la espuma, que es quien se mueve. */
+  .proyeccion--shore::before,
+  .proyeccion--shore::after {
+    /* `inset: 0` en LUGAR del −25 % compartido, y esto es lo que sostiene toda
+       la geometría. El −25 % existe para que una capa que se desplaza no asome
+       su borde, y lo paga haciendo que la capa mida el 150 % de la pantalla:
+       entonces un `background-size` o un `background-position` en tanto por
+       ciento ya no se refiere a la pantalla sino a la capa, y hay que corregir
+       a mano. Estas dos no lo necesitan porque su dibujo es una banda sobre
+       transparente —no tienen borde que pueda asomar—, así que a `inset: 0` un
+       645 del `viewBox` es el 64,5 % de la pantalla y se acabó la aritmética.
+       Mismo recurso que `.proyeccion--water` con su `inset: 0 -20%`, llevado a
+       los dos ejes. */
+    inset: 0;
+  }
+
+  /* Las crestas, que se deslizan de lado. El dibujo mide el 128 % del ancho
+     —por eso el servicio lo muestrea con `aPantalla`, para que la longitud de
+     onda en pantalla sea la del canvas—, y el recorrido es ±4 %, así que sus
+     extremos nunca entran en cuadro. */
+  .proyeccion--shore::before {
+    background: var(--crestas);
+    animation: orilla-crestas 19s ease-in-out infinite alternate;
+  }
+
+  /* Y la espuma viva: la lámina que baja por la arena mojada y drena. Va
+     DESPUÉS del `::before` a propósito: es la capa más cercana de las dos, y la
+     que cruza los troncos, así que tiene que quedar por debajo de las palmeras
+     —que es lo que resuelve el `z-index: 1` de abajo— y por encima de las
+     crestas, que están mar adentro.
+
+     No se desplaza de lado: tiene que quedarse sobre la línea de agua que la
+     arena lleva debajo. Sólo baja y sube. */
+  .proyeccion--shore::after {
+    background: var(--espuma);
+    animation: orilla-espuma 13s ease-in-out infinite;
+  }
+
+  /* Las palmeras. Son un `<span>` y no un pseudoelemento porque `.proyeccion`
+     sólo tiene dos y aquí las dos están ocupadas por el agua — lo mismo que le
+     pasa a la nebulosa con sus estrellas y con Orión.
+
+     **El `z-index: 1` no es adorno y el orden del árbol no basta.** Una
+     `::after` se formatea como el ÚLTIMO hijo del elemento, así que se pinta
+     después de cualquier hijo de verdad: sin esto, la espuma —blanco al 44 %
+     con su filo al 72 %— cruzaría los dos troncos durante todo su recorrido,
+     que es justo lo que el reparto de capas viene a evitar. Con `z-index: 1`
+     queda por encima de las dos pseudo, y por debajo del versículo porque
+     `.reel` lleva el mismo 1 y va DESPUÉS en la plantilla — el mismo apilado
+     que ya usa `.blanco`.
+
+     El dibujo llega por `--palmeras` desde el servicio, que lo saca de la misma
+     tabla que usa el canvas, y trae ya el anclaje y el tamaño: no hay ni un
+     número de colocación escrito aquí que pueda separarse del pintor. */
+  .palmeras {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: var(--palmeras);
+    will-change: transform;
+    /* El viento. `skewX` y NO `rotate`: una rotación movería también el pie de
+       la palmera, que está clavado en la arena, y se le vería deslizarse por
+       ella. La cizalla deja quieto lo que toca el borde de abajo y mece lo que
+       se levanta de él, en proporción — que es lo que hace el viento de verdad
+       y lo que el canvas repite punto a punto. Medio grado mueve la copa unos
+       catorce píxeles en vertical y el pie dos, o sea nada. */
+    transform-origin: 50% 100%;
+    animation: palmeras-viento 29s ease-in-out infinite alternate;
+  }
+
+  /* Los tres periodos son 13, 19 y 29: primos, y por tanto primos entre sí, así
+     que no vuelve a repetirse un fotograma en todo un culto. Y cortos, que es
+     la lección de los 37 y 53 segundos originales — un versículo está en
+     pantalla entre cinco y diez, y con ciclos largos el fondo recorre un 5 % del
+     suyo y parece una foto.
+
+     La espuma es la más rápida a propósito, y es el único motivo de este fondo
+     que el propietario pidió ver moverse: 13 s con un perfil asimétrico (pico al
+     32 %: entra deprisa en 4,2 s y drena en 8,8) y SIN `alternate`, así que no
+     se invierte el sentido. `alternate` sobre unos fotogramas simétricos es un
+     PÉNDULO —sube y baja por el mismo camino y a la misma velocidad— y una ola
+     no hace eso. El bucle cierra porque el 0 % y el 100 % son la misma posición
+     y la curva llega a los dos con pendiente cero.
+
+     Si en la pantalla grande distrae, la palanca es el periodo (13 → 17, que
+     sigue siendo primo con 19 y 29) y no la amplitud, que es lo que hace que se
+     lea como una ola y no como una franja que tiembla. */
+  @keyframes orilla-crestas {
+    from {
+      transform: translate3d(-4%, 0.5%, 0);
+    }
+    to {
+      transform: translate3d(4%, -0.5%, 0);
+    }
+  }
+
+  /* El 3 % es el mismo `SUBIDA` del pintor, y se mide contra la pantalla porque
+     esta capa va a `inset: 0`. El reposo es el 0 %, o sea la ola RETIRADA: con
+     la animación parada el `transform` vuelve a `none`, que es exactamente ese
+     fotograma y exactamente lo que pinta el canvas con t = 0. */
+  @keyframes orilla-espuma {
+    0% {
+      transform: translate3d(0, 0, 0);
+    }
+    32% {
+      transform: translate3d(-0.6%, 3%, 0);
+    }
+    100% {
+      transform: translate3d(0, 0, 0);
+    }
+  }
+
+  @keyframes palmeras-viento {
+    from {
+      transform: skewX(-0.55deg);
+    }
+    to {
+      transform: skewX(0.55deg);
+    }
+  }
+
   /* ── Vapor ─────────────────────────────────────────────────────────────
      Humo de verdad, y por eso GRANULADO: la textura sale de `feTurbulence`,
      el ruido fractal de SVG, y no de degradados. Unas manchas difusas dan
@@ -1026,6 +1210,224 @@
       transform: translate3d(-5%, -16%, 0) rotate(-2.2deg) scale(1);
     }
   }
+
+  /* ── Noche en el desierto ───────────────────────────────────────────────
+     Casi todo el dibujo —cielo, luna, arena, cresta iluminada, cactus y sus
+     sombras— es estático y vive en `--fondo`, generado por el servicio desde
+     las mismas tablas Y LOS MISMOS COLORES que el lienzo. Aquí sólo van las DOS
+     capas que se mueven, más las estrellas y las fugaces, que son `<span>`.
+
+     Y se mueve muy poco a propósito. Un desierto de noche ESTÁ quieto: un
+     saguaro es madera y no se mece, y una duna que ondula se lee como agua. Lo
+     que de verdad se mueve en esa escena, y es lo que se mueve aquí, son cuatro
+     cosas: el claro de luna al respirar el aire, la calima rasante del
+     horizonte, el titileo y las fugaces. Con eso ya no parece una foto en los
+     cinco a diez segundos que un versículo está en pantalla, que es el criterio
+     de la trampa 47, y no hay nada que pueda robarle la vista a quien lee. */
+  .proyeccion--desert::before {
+    /* `inset: 0` y NO el −25 % que hereda de la regla compartida. Aquél existe
+       para que una capa que se DESPLAZA no asome su borde, y ésta no se
+       desplaza: sólo respira con `scale`, que ya se da su propio margen. Y hay
+       un motivo más fuerte: en una caja del 150 % corrida un 25 %, un
+       `at 78% 11.5%` se pinta en el 92 % / 42 % del contenedor, o sea que el
+       claro de luna se iría al borde y bajaría a media pantalla. Mismo criterio
+       que `milkyway`. */
+    inset: 0;
+    /* El claro de luna: medio cielo lavado alrededor del disco. Junto con las
+       sombras es lo que hace la escena «bajo el claro de luna», y lo que
+       justifica que la tinta del texto sea clara. Está AQUÍ y no en el `swatch`
+       de pantalla porque es la capa que respira; en la muestra de 44 px sí va
+       dentro, que allí no hay `::before` y es lo único que dice que hay una
+       luna. En la imagen compartida lo pinta el pintor.
+
+       `at 78% 11.5%` CASA EXACTAMENTE con el disco, que la capa de la luna
+       lleva su caja medida en porcentaje de los DOS ejes: así el centro cae en
+       0,78w / 0,115h en cualquier proporción de pantalla. Con un `auto 15%` el
+       ancho dependería del alto y el disco se correría en apaisado mientras
+       este halo se queda donde está. */
+    background: radial-gradient(ellipse 110% 72% at 78% 11.5%, rgba(206, 224, 255, 0.22) 0%, rgba(0, 0, 0, 0) 72%);
+    /* El origen es LA LUNA y no el centro de la capa. Sin esto, al escalar, el
+       halo se separa del disco —que es estático— un 3,5 % del alto contra un
+       radio de 1,85 %, o sea el doble: una luna descentrada dentro de su propio
+       resplandor, y además apareciendo despacio, a mitad del ciclo. */
+    transform-origin: 78% 11.5%;
+    animation: desierto-claro 19s ease-in-out infinite alternate;
+  }
+
+  .proyeccion--desert::after {
+    /* También `inset: 0`, y esto es la otra mitad del arreglo. Con el −25 %
+       heredado hacía falta compensar cada porcentaje (`1,5·P − 25`), que es un
+       cálculo invisible que se rompe en cuanto alguien «limpia» el sangrado.
+       Sin él, los porcentajes de las tres manchas SON las fracciones del
+       contenedor y se leen contra la tabla `cresta` del servicio. Y no asoma
+       ningún borde porque estos tres degradados ya son transparentes en los
+       extremos: no hay canto que esconder, que es para lo único que existe el
+       −25 %. */
+    inset: 0;
+    /* La calima rasante del horizonte, lo único de la escena que va de un lado a
+       otro. Por delante de los cactus a propósito: la calima de un desierto pasa
+       de verdad por delante de lo que hay a media distancia. La alfa es baja
+       porque por encima de 0,15 deja de ser aire, parece un velo sucio y empieza
+       a quitarle contraste al texto. */
+    background:
+      radial-gradient(ellipse 33% 3.2% at 22% 62.7%, rgba(216, 201, 174, 0.13) 0%, rgba(0, 0, 0, 0) 72%),
+      radial-gradient(ellipse 28% 3.2% at 55% 63.3%, rgba(216, 201, 174, 0.1) 0%, rgba(0, 0, 0, 0) 72%),
+      radial-gradient(ellipse 24% 3.2% at 84% 61%, rgba(216, 201, 174, 0.08) 0%, rgba(0, 0, 0, 0) 72%);
+    animation: desierto-calima 23s ease-in-out infinite alternate;
+  }
+
+  /* Las estrellas del desierto. Mismo mecanismo que las de la nebulosa —tres
+     grupos con el ciclo desfasado, para que el cielo titile en vez de latir— y
+     por eso reutilizan la clase `.estrellas`, que ya trae el sitio, el
+     `pointer-events` y la animación.
+
+     Lo que NO se puede reutilizar son las POSICIONES: las de la nebulosa bajan
+     hasta el 88 % y aquí el punto más alto de la cresta está en el 60,8 %, así
+     que la mitad saldrían enterradas en la arena. Y ninguna cae cerca de la luna
+     (78 % / 11,5 %), que allí el claro se las come. */
+  .estrellas--d {
+    animation-delay: -0.9s;
+    background-image:
+      radial-gradient(1.5px 1.5px at 14% 22%, rgba(238, 242, 251, 0.75), transparent),
+      radial-gradient(1px 1px at 52% 7%, rgba(238, 242, 251, 0.5), transparent),
+      radial-gradient(1.5px 1.5px at 86% 31%, rgba(238, 242, 251, 0.6), transparent),
+      radial-gradient(1px 1px at 40% 38%, rgba(238, 242, 251, 0.55), transparent);
+  }
+
+  .estrellas--e {
+    animation-delay: -2.6s;
+    background-image:
+      radial-gradient(1px 1px at 26% 13%, rgba(238, 242, 251, 0.55), transparent),
+      radial-gradient(2px 2px at 68% 42%, rgba(238, 242, 251, 0.78), transparent),
+      radial-gradient(1px 1px at 33% 51%, rgba(238, 242, 251, 0.48), transparent),
+      radial-gradient(1px 1px at 94% 24%, rgba(238, 242, 251, 0.45), transparent);
+  }
+
+  .estrellas--f {
+    animation-delay: -4.1s;
+    background-image:
+      radial-gradient(1.5px 1.5px at 8% 44%, rgba(238, 242, 251, 0.62), transparent),
+      radial-gradient(1px 1px at 48% 26%, rgba(238, 242, 251, 0.45), transparent),
+      radial-gradient(1.5px 1.5px at 76% 53%, rgba(238, 242, 251, 0.5), transparent),
+      radial-gradient(1px 1px at 61% 49%, rgba(238, 242, 251, 0.4), transparent);
+  }
+
+  /* Las fugaces del desierto. Reutilizan `.fugaz` —la franja con la estela y el
+     `will-change`— y traen su propio recorrido: ninguna sale del cuadrante de la
+     luna, que es por donde pasan dos de las tres de la nebulosa. Una fugaz
+     saliendo del halo no se lee como una fugaz, se lee como un defecto. Y las
+     tres acaban por encima del 44 %, o sea sobre cielo.
+
+     Los periodos son primos entre sí y distintos de los de la nebulosa
+     (23/31/37) y de los de las otras dos capas (19 y 23): 21, 29 y 43. Los
+     retardos, NEGATIVOS, para que no arranquen las tres a la vez. */
+  .fugaz--d {
+    width: 13%;
+    animation: fugaz-d 21s linear infinite;
+  }
+
+  .fugaz--e {
+    width: 11%;
+    animation: fugaz-e 29s linear infinite;
+    animation-delay: -11s;
+  }
+
+  .fugaz--f {
+    width: 16%;
+    animation: fugaz-f 43s linear infinite;
+    animation-delay: -27s;
+  }
+
+  // Respira y nada más: el DISCO de la luna no cambia de tamaño en ningún
+  // momento. Una luna que crece y mengua no es poético, es un fallo de render,
+  // y en una pantalla de diez metros se ve antes que el versículo.
+  @keyframes desierto-claro {
+    from {
+      transform: scale(1);
+    }
+    to {
+      transform: scale(1.1);
+    }
+  }
+
+  // La calima va de lado y apenas sube. Con `inset: 0` el 4 % es del propio
+  // ancho de la capa, o sea del contenedor, y no asoma ningún borde porque los
+  // tres degradados ya son transparentes en los extremos.
+  @keyframes desierto-calima {
+    from {
+      transform: translate3d(-4%, 0.5%, 0);
+    }
+    to {
+      transform: translate3d(4%, -0.5%, 0);
+    }
+  }
+
+  /* Cada una cruza su trozo de cielo en poco más de un segundo de un ciclo de
+     medio minuto. La rotación va DENTRO del `transform` junto a la traslación:
+     en una declaración aparte gana la última y la estela saldría horizontal
+     mientras cae en diagonal.
+
+     Los ángulos están resueltos para la pantalla apaisada de la iglesia, que es
+     donde se ven: `vw` y `vh` no miden lo mismo, así que el ángulo real de la
+     caída depende de la proporción de la ventana y aquí sólo cabe uno. En un
+     móvil en vertical la estela queda unos grados fuera del eje de la caída, y
+     eso no lo nota nadie en un segundo. */
+  @keyframes fugaz-d {
+    0%,
+    4% {
+      opacity: 0;
+      transform: translate(10vw, 6vh) rotate(27deg);
+    }
+    5% {
+      opacity: 0.9;
+    }
+    8.5% {
+      opacity: 0;
+      transform: translate(34vw, 28vh) rotate(27deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(34vw, 28vh) rotate(27deg);
+    }
+  }
+
+  @keyframes fugaz-e {
+    0%,
+    3% {
+      opacity: 0;
+      transform: translate(46vw, 4vh) rotate(153deg);
+    }
+    4% {
+      opacity: 0.8;
+    }
+    6.5% {
+      opacity: 0;
+      transform: translate(24vw, 24vh) rotate(153deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(24vw, 24vh) rotate(153deg);
+    }
+  }
+
+  @keyframes fugaz-f {
+    0%,
+    2% {
+      opacity: 0;
+      transform: translate(30vw, 20vh) rotate(148deg);
+    }
+    3% {
+      opacity: 0.85;
+    }
+    6% {
+      opacity: 0;
+      transform: translate(8vw, 44vh) rotate(148deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(8vw, 44vh) rotate(148deg);
+    }
+  }
   // Deriva y un punto de escala: las nubes se separan y se juntan sin llegar a
   // cruzarse, que es lo que haría que se notara el bucle. El recorrido cabe de
   // sobra en el margen que da `inset: -25%`.
@@ -1046,11 +1448,24 @@
     .proyeccion--water::after,
     .proyeccion--clouds::before,
     .proyeccion--clouds::after,
+    .proyeccion--shore::before,
+    .proyeccion--shore::after,
     .proyeccion--mist::before,
     .proyeccion--mist::after,
+    .proyeccion--desert::before,
+    .proyeccion--desert::after,
+    // Las palmeras se quedan rectas: el reposo de la cizalla es el punto medio,
+    // que es la figura sin inclinar y lo que pinta el canvas con t = 0.
+    .palmeras,
     // Las estrellas se quedan encendidas del todo, no a medio brillo: sin la
     // animación, la opacidad vuelve a su valor de reposo, que es 1.
-    .estrellas {
+    .estrellas,
+    // Las fugaces, en cambio, DESAPARECEN, y es lo correcto: su opacidad de
+    // reposo es 0 porque fuera de la caída no se ven. Quien pide menos
+    // movimiento se queda con un cielo quieto, que es lo que ha pedido. Estaban
+    // fuera de este bloque desde que existen, y son el movimiento más brusco de
+    // todo el fichero.
+    .fugaz {
       animation: none;
     }
   }
@@ -1216,7 +1631,7 @@
 
   // ── Marca de agua ─────────────────────────────────────────────────────────
   //
-  // Hereda la tinta del fondo elegido, así que se lee sobre los nueve sin
+  // Hereda la tinta del fondo elegido, así que se lee sobre todos sin
   // comprobarlo a mano. Al 38 %: suficiente para reconocerla de cerca, poco
   // para que compita con el versículo desde la última fila.
   .marca {
@@ -1237,7 +1652,7 @@
   // ── Reloj ─────────────────────────────────────────────────────────────────
   //
   // Mismo tratamiento que la marca —hereda la tinta del fondo, así que se lee
-  // sobre los once sin comprobarlo a mano— pero algo mayor: la marca se
+  // sobre todos sin comprobarlo a mano— pero algo mayor: la marca se
   // reconoce, la hora se lee. Arriba a la derecha, donde no hay nada más: la
   // pista de montaje va arriba al centro y los controles abajo.
   .reloj {

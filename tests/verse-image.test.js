@@ -10,18 +10,22 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
+  DESIERTO,
   FONDOS_DE_PANTALLA,
   IMAGE_BACKGROUNDS,
   IMAGE_FORMATS,
   ORION,
   backgroundCss,
   buildFileName,
+  capasDeOrilla,
   desenfocarAlfa,
+  drawVerseImage,
   fitTextBlock,
   getBackground,
   getFormat,
   posicionesDeOrion,
   orionSvg,
+  siluetasDeDesierto,
   wrapTextLines,
 } from '../src/services/verse-image.service.js';
 
@@ -437,6 +441,218 @@ test('los fondos retirados ya no tienen nombre en ningún idioma', () => {
       [],
       `${idioma}: faltan nombres de fondos`,
     );
+  }
+});
+
+test('en el desierto, las sombras son paralelas y caen hacia el espectador', () => {
+  // Es LO QUE SE PIDIÓ («sombras debajo de cactus») y lo que convierte la escena
+  // en «bajo el claro de luna» en vez de «de noche»: hay una fuente de luz y las
+  // sombras huyen de ella. Los DOS signos se invierten con un carácter y ninguno
+  // da error — la sombra se pinta igual, sólo que mal:
+  //
+  //  - el horizontal dejaría cactus iluminados por la derecha y con la sombra
+  //    también a la derecha, que es físicamente imposible;
+  //  - el vertical, porque con la luna DIBUJADA en el cielo la luz está más allá
+  //    del sujeto y la sombra viene hacia la cámara, o sea BAJA en la imagen.
+  //    Subiéndola, el cuadro afirma dos fuentes de luz contrarias a la vez.
+  //
+  // Lo que se comprueba es que sean PARALELAS, no que cada una apunte en
+  // dirección contraria a su propio disco: con una fuente lejana —la luna lo
+  // es— todas las sombras de una escena van en la misma dirección. Calcularlas
+  // desde la posición del disco las haría converger, que es lo que hace una
+  // farola a tres metros y no un astro.
+  for (const f of [...IMAGE_FORMATS, { key: 'apaisado', width: 1920, height: 1080 }]) {
+    const { suelo, fondoDeCapa, siluetas } = siluetasDeDesierto(f.width, f.height);
+    assert.ok(Math.abs(suelo - DESIERTO.pie * f.height) < 1, `${f.key}: el suelo no cae en la constante`);
+    for (const s of siluetas) {
+      assert.ok(s.sombra.x < s.base.x, `${f.key}: la sombra cae hacia la luna`);
+      assert.ok(s.sombra.y > s.base.y, `${f.key}: la sombra sube hacia el horizonte`);
+      // Y no se sale de su propia capa por abajo, que es donde el `viewBox` se
+      // acaba: lo que sobresalga, simplemente no se dibuja.
+      assert.ok(s.sombra.y < fondoDeCapa, `${f.key}: la sombra se sale de la capa`);
+      assert.ok(Math.abs(s.base.y - suelo) < 1, `${f.key}: la silueta no pisa la arena`);
+    }
+  }
+});
+
+test('las siluetas del desierto se colocan con las mismas constantes en los dos motores', () => {
+  // La identidad del posicionamiento en porcentaje es lo que hace que el pie
+  // caiga en 0,845h en una pantalla de iglesia, en un estado de WhatsApp y en la
+  // pastilla de 44 px. En cuanto el porcentaje del `swatch` y la constante del
+  // pintor dejan de ser el mismo número, los cactus flotan sobre la arena o se
+  // entierran — y no hay forma de verlo salvo poniendo el selector y la pantalla
+  // uno al lado del otro.
+  const { swatch } = getBackground('desert');
+  assert.ok(
+    swatch.includes(`${DESIERTO.ancla * 100}% ${DESIERTO.pie * 100}% / auto ${DESIERTO.escala * 100}%`),
+    'el ancla, el pie o la escala no salen de las constantes',
+  );
+});
+
+test('el desierto trae dos dibujos: el de pantalla y el de la pastilla de 44 px', () => {
+  // A 44 px el disco de la luna mediría 0,8 px de radio y el tronco del saguaro
+  // 2 px: la pastilla quedaría en un degradado azul con dos motas, que es
+  // exactamente el fallo que `swatch` existe para impedir. La reducción sube la
+  // figura, engorda el filo de la cresta y mete el claro de luna, que es lo
+  // único que de un vistazo dice «hay una luna ahí».
+  //
+  // Y el claro de luna NO está en la versión de pantalla a propósito: allí lo
+  // pinta `.proyeccion--desert::before`, que es la capa que respira. Metido en
+  // las dos, la zona de la luna se lavaría dos veces.
+  const grande = backgroundCss('desert');
+  const chica = backgroundCss('desert', { muestra: true });
+  assert.notEqual(grande, chica);
+  assert.ok(!grande.includes('rgba(206, 224, 255, 0.22) 0%'), 'el claro de luna se pinta dos veces en pantalla');
+  assert.ok(chica.includes('rgba(206, 224, 255, 0.22) 0%'), 'la pastilla se ha quedado sin claro de luna');
+});
+
+test('el swatch de la orilla cuadra con la línea de agua que dibuja el SVG', () => {
+  // El degradado cielo+mar del `swatch` es lo ÚNICO de este fondo escrito a
+  // mano, y sus dos paradas duras son el horizonte y la orilla. El resto sale
+  // generado de las mismas funciones que usa el pintor, así que si alguien toca
+  // una constante y no la cadena, el cielo se parte a una altura en la imagen y
+  // a otra en el proyector. Se compara contra el SVG generado y no contra una
+  // constante exportada: lo que importa es que las dos copias digan lo mismo.
+  const { swatch } = getBackground('shore');
+  const { arena } = capasDeOrilla();
+  const mil = /y1='(\d+)'/.exec(arena);
+  assert.ok(mil, 'el SVG de la arena no declara dónde arranca su degradado');
+  const orilla = Number(mil[1]) / 10;
+  assert.ok(swatch.includes(`${orilla}%`), `el swatch no parte el mar en ${orilla}%, que es donde lo pone el SVG`);
+});
+
+test('ningún fondo deja un carácter sin escapar dentro de su data URI', () => {
+  // `#` es el peligroso: sin escapar, el navegador lo toma por el principio de
+  // un fragmento y se come el SVG desde el primer color — o sea el dibujo
+  // entero, y sin un solo error. El test de `orionSvg` sólo mira ESA cadena, así
+  // que compartir el helper no daba ni una línea de cobertura sobre los
+  // generadores nuevos. Esto recorre el catálogo, así que el fondo siguiente
+  // entra gratis, y de paso ejecuta los getters.
+  const valores = [...IMAGE_BACKGROUNDS.flatMap((b) => [b.swatch, b.muestra]), ...Object.values(capasDeOrilla())];
+  const conSvg = valores.filter((v) => typeof v === 'string' && v.includes('data:image/svg+xml'));
+  assert.ok(conSvg.length >= 4, 'no se está mirando ningún SVG embebido');
+
+  for (const css of conSvg) {
+    for (const [, cuerpo] of css.matchAll(/url\("data:image\/svg\+xml,([^"]*)"\)/g)) {
+      for (const ch of ['#', '<', '>']) {
+        assert.ok(!cuerpo.includes(ch), `hay un "${ch}" sin escapar en un data URI`);
+      }
+      // Y ni un porcentaje que no sea un escape, que rompería el URI igual de
+      // callando.
+      assert.ok(!/%(?![0-9A-F]{2})/i.test(cuerpo), 'hay un % que no es un escape');
+      assert.doesNotThrow(() => decodeURIComponent(cuerpo), 'el data URI no se puede descodificar');
+    }
+  }
+});
+
+/**
+ * Un canvas de mentira que apunta todo lo que se le pide.
+ *
+ * No dibuja: acumula una huella de las llamadas y de los estilos, que es lo que
+ * permite comparar dos fotogramas sin un navegador. Alcanza para los dos fondos
+ * de abajo, que son degradados y caminos; un fondo con `getImageData` o con
+ * fotografía necesitaría más.
+ */
+const canvasDeMentira = (w, h) => {
+  const huella = [];
+  // Se redondea A PROPÓSITO, y también dentro de las cadenas: un `rgba(…)` con
+  // un alfa que difiere en el decimoquinto decimal no es un salto, es coma
+  // flotante — `Math.cos(4 * Math.PI)` no da exactamente 1 porque `4 * Math.PI`
+  // no es exactamente 4π. Cuatro decimales quedan muy por debajo de 1/255, que
+  // es lo que distingue un canal de 8 bits: lo que este test busca es un salto
+  // que se VEA, no uno que sólo exista en el número.
+  const n = (v) =>
+    typeof v === 'number'
+      ? Math.round(v * 10000) / 10000
+      : String(v).replace(/\d+\.\d+/g, (d) => String(Math.round(Number(d) * 10000) / 10000));
+  const apunta =
+    (nombre, devuelve) =>
+    (...args) => {
+      huella.push(`${nombre}(${args.map(n).join(',')})`);
+      return devuelve ? devuelve() : undefined;
+    };
+  const degradado = () => ({ addColorStop: apunta('stop') });
+  const ctx = {
+    canvas: { width: w, height: h },
+    createLinearGradient: apunta('linear', degradado),
+    createRadialGradient: apunta('radial', degradado),
+    measureText: (s) => ({ width: String(s).length * 10 }),
+    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
+  };
+  for (const m of [
+    'fillRect', 'clearRect', 'strokeRect', 'beginPath', 'moveTo', 'lineTo', 'arc', 'arcTo',
+    'quadraticCurveTo', 'bezierCurveTo', 'ellipse', 'rect', 'roundRect',
+    'closePath', 'fill', 'stroke', 'save', 'restore', 'translate', 'scale', 'rotate',
+    'clip', 'setTransform', 'resetTransform', 'drawImage', 'fillText', 'strokeText', 'putImageData',
+  ]) {
+    ctx[m] = apunta(m);
+  }
+  // Los estilos cuentan tanto como la geometría: una capa que cambia de alfa
+  // entre el primer fotograma y el último salta igual que una que se mueve.
+  for (const prop of ['fillStyle', 'strokeStyle', 'lineWidth', 'globalAlpha', 'lineCap', 'lineJoin', 'font', 'textAlign', 'textBaseline', 'filter', 'shadowColor', 'shadowBlur']) {
+    let valor;
+    Object.defineProperty(ctx, prop, {
+      get: () => valor,
+      set: (v) => {
+        valor = v;
+        huella.push(`${prop}=${n(v)}`);
+      },
+    });
+  }
+  return { getContext: () => ctx, width: w, height: h, huella };
+};
+
+test('el bucle del vídeo cierra: el último fotograma empalma con el primero', () => {
+  // `MediaRecorder` graba diez segundos y WhatsApp los repite, así que lo que no
+  // empalme se ve EN CADA VUELTA. Y no da ningún error: el clip se genera igual.
+  //
+  // El fallo típico es una guarda que hace de `t = 0` un caso especial —se pone
+  // para que la imagen fija salga quieta— y deja el último fotograma con el
+  // movimiento a medias. Le pasó al titileo del desierto, donde el cielo entero
+  // parpadeaba una vez por vuelta.
+  //
+  // `nebula`, `clouds` y `mist` NO están en esta lista y es a sabiendas: les
+  // pasa lo mismo desde antes de que existiera este test, y arreglarlos cambia
+  // el aspecto de tres fondos que ya están en producción. Queda apuntado en
+  // CLAUDE.md; esto impide que el próximo fondo nazca con el mismo defecto.
+  for (const key of ['shore', 'desert']) {
+    const fotograma = (t) => {
+      const c = canvasDeMentira(540, 960);
+      drawVerseImage(c, {
+        text: 'Text de probă pentru fundal',
+        reference: 'Ioan 3:16',
+        versionName: 'VDC',
+        formatKey: 'story',
+        backgroundKey: key,
+        t,
+      });
+      return c.huella.join('|');
+    };
+    const primero = fotograma(0);
+    assert.ok(primero.length > 500, `${key}: el canvas de mentira no ha recogido el dibujo`);
+    assert.equal(primero, fotograma(1), `${key}: el bucle del vídeo salta al repetirse`);
+    assert.notEqual(primero, fotograma(0.5), `${key}: el fondo no se mueve, el vídeo sería una foto`);
+  }
+});
+
+test('la imagen compartida es exactamente el primer fotograma del vídeo', () => {
+  // `t` sólo lo pasa el vídeo. Sin él —que es el camino de siempre, el del PNG—
+  // el dibujo tiene que ser idéntico al de `t = 0`, o la imagen y el clip del
+  // mismo versículo saldrían distintos y parecería un fallo del fondo.
+  for (const key of ['shore', 'desert']) {
+    const dibujar = (opts) => {
+      const c = canvasDeMentira(540, 960);
+      drawVerseImage(c, {
+        text: 'Text de probă pentru fundal',
+        reference: 'Ioan 3:16',
+        versionName: 'VDC',
+        formatKey: 'story',
+        backgroundKey: key,
+        ...opts,
+      });
+      return c.huella.join('|');
+    };
+    assert.equal(dibujar({}), dibujar({ t: 0 }), `${key}: la imagen fija no es el fotograma cero`);
   }
 });
 

@@ -4,7 +4,7 @@
  * ═══════════════════════════════════════════════════════════════════════════
  * PARA QUÉ
  *
- * Un estado de WhatsApp dura unos diez segundos, y los cuatro fondos animados
+ * Un estado de WhatsApp dura unos diez segundos, y los fondos animados
  * de la aplicación se mueven: en la imagen fija eso se pierde. El vídeo lleva
  * al lienzo la MISMA animación que la proyección hace con `@keyframes`, a una
  * velocidad que se note en diez segundos.
