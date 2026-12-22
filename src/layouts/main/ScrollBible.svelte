@@ -44,6 +44,12 @@
     leerOrigenScroll,
   } from '../../services/projection.service';
   import { getLastRead } from '../../services/reading-progress.service';
+  import {
+    QUIETO_MS,
+    enLaFranja,
+    franjaDeCapitulo,
+    interpretarGesto,
+  } from '../../services/scroll-gesto.service';
   import { applySeoMetadata } from '../../services/seo.service';
   import { keepScreenAwake } from '../../services/sermon-pulpit.service';
   import { textoDeVersiculo } from '../../services/versification.service';
@@ -195,21 +201,40 @@
     pasajes = [...pasajes, ...lista];
   };
 
-  // Aquí hubo un `irACapitulo()` con sus dos botones «‹ ›» a media altura y las
-  // teclas ← →. Se retiró el 16 dic 2026 a petición del propietario: aquí no se
-  // opera nada, se LEE, y un eje horizontal en una pantalla cuyo único gesto es
-  // subir el dedo sobra — los dos botones se comían las esquinas donde descansa
-  // el pulgar, justo encima del texto.
-  //
-  // El capítulo siguiente no se pierde: `alVerVersiculo` lo engancha solo al
-  // acercarse al final, que es lo que hace que esto no se acabe nunca. Lo que
-  // sí desaparece es ir hacia ATRÁS, y es deliberado: el carrete sólo añade
-  // hacia delante (prepender obligaría a corregir el `scrollTop` en el mismo
-  // fotograma y el salto se ve), así que retroceder significaba rehacer la
-  // lista entera. Para releer un capítulo anterior se sale y se vuelve a entrar.
-  //
-  // En la proyección las flechas y las teclas siguen: allí hay un operador
-  // buscando un pasaje delante de una congregación, que es el caso contrario.
+  /**
+   * Saltar de capítulo. Hacia delante y hacia atrás.
+   *
+   * HISTORIA, porque esto parece una marcha atrás y no lo es. El 16 dic 2026 se
+   * retiró el eje horizontal de esta pantalla, y lo que se retiró fueron **los
+   * dos botones «‹ ›»** de media altura y las teclas ← →: se comían las dos
+   * esquinas donde descansa el pulgar, justo encima del texto, en la única
+   * pantalla pensada para usarse tumbado. Vuelve el 22 dic como GESTO, que no
+   * ocupa un solo píxel, y acotado a una franja encima de la barra.
+   *
+   * HACIA ATRÁS NO ES SIMÉTRICO, y conviene saberlo antes de tocarlo. El
+   * carrete sólo sabe añadir por el FINAL: prepender el capítulo anterior
+   * obligaría a corregir el `scrollTop` en el mismo fotograma y el salto se ve.
+   * Así que retroceder rehace la lista entera desde ese capítulo y recoloca —
+   * la pantalla salta una vez, y es el precio aceptado por el propietario a
+   * cambio de no tener que salir y volver a entrar para releer.
+   *
+   * `capituloVecino` ya cruza de libro y da la vuelta en Apocalipsa, así que
+   * «de lo que toque el siguiente» sale gratis.
+   */
+  const irACapitulo = async (paso) => {
+    // Con una búsqueda por palabras no hay capítulo que recorrer: son
+    // versículos de libros distintos y «el siguiente» no significa nada.
+    if (!recorriendo) return;
+
+    const destino = capituloVecino(recorriendo, paso);
+    const lista = construirCapitulo(destino.book, destino.chapter);
+    if (!lista.length) return;
+
+    recorriendo = destino;
+    pasajes = lista;
+    indice = 0;
+    await lamina?.irAIndice?.(0);
+  };
 
   // ── Lo que ve la lámina ───────────────────────────────────────────────────
   //
@@ -333,16 +358,43 @@
 
   // ── La barra de ajustes ───────────────────────────────────────────────────
   //
-  // No se saca con un toque ni con el desplazamiento: leyendo, el dedo está en
-  // la pantalla todo el rato y un golpe rápido recorre poco aunque lleve mucha
-  // velocidad, así que salía sola cada dos o tres versículos, encima de lo que
-  // se estaba leyendo. Se pide y se quita deslizando DE LADO, que es el único
-  // gesto que aquí no significa nada más — el scroll es vertical.
+  // Reescrito el 22 dic 2026 a petición del propietario: «la barra de abajo no
+  // me gusta cómo interactúa». Tres reglas, y cada una resuelve una queja:
+  //
+  //   un TOQUE en la pantalla la enseña, y otro la esconde
+  //   deslizar DE LADO SOBRE ELLA la esconde, en los dos sentidos
+  //   el scroll vertical no la despierta
+  //
+  // Y ya NO se esconde sola. Tenía un temporizador de 8 s que, además de
+  // competir con el interruptor, se comía el panel mientras se usaba: ni los
+  // botones de ocupación ni el deslizador de volumen lo rearmaban, así que
+  // abrir el panel de fondos y mirarlos tranquilamente hacía desaparecer todo a
+  // media frase. Con un interruptor explícito, un temporizador que quita la
+  // barra por su cuenta sólo puede estorbar.
+  //
+  // La decisión de qué significa cada gesto vive en `scroll-gesto.service.js`,
+  // fuera del componente, porque es lo único de esta pantalla que se puede
+  // probar sin un navegador — y el umbral mal puesto es un fallo silencioso.
   let controlesVisibles = true;
-  let ocultarTimer;
-  const ESPERA_MS = 8000;
   /** 'izq' | 'der' — de qué borde entra la barra, la del lado del gesto. */
   let ladoControles = 'der';
+
+  // ── «¿Se está moviendo el carrete?» ───────────────────────────────────────
+  //
+  // Es la tercera condición del toque y la que de verdad lo hace usable: el
+  // toque con el que se FRENA un scroll inercial es idéntico a uno deliberado
+  // por distancia y por duración. Sin esto vuelve el fallo de diciembre, con la
+  // barra saliendo sola cada dos o tres versículos (CLAUDE.md, trampa 101).
+  let carreteQuieto = true;
+  let quietoTimer;
+  /** La lámina, para poder recolocar el carrete a la fuerza (ver `irACapitulo`). */
+  let lamina = null;
+
+  const alDesplazarCarrete = () => {
+    carreteQuieto = false;
+    clearTimeout(quietoTimer);
+    quietoTimer = setTimeout(() => { carreteQuieto = true; }, QUIETO_MS);
+  };
   // ── Las pistas de gesto ───────────────────────────────────────────────────
   //
   // Dos cosas que no se adivinan: que la barra se esconde deslizando de lado, y
@@ -390,36 +442,80 @@
 
   const mostrarControles = () => {
     controlesVisibles = true;
-    clearTimeout(ocultarTimer);
-    ocultarTimer = setTimeout(() => {
-      panelAbierto = '';
-      controlesVisibles = false;
-    }, ESPERA_MS);
   };
 
-  const DESLIZAMIENTO_MINIMO = 60;
+  const ocultarControles = () => {
+    panelAbierto = '';
+    controlesVisibles = false;
+  };
+
   let toqueInicio = null;
+
+  /**
+   * La franja de cambio de capítulo se mide de la barra, no se escribe a ojo:
+   * crece con el ancho (`clamp(2.2rem, 10.5vw, 2.75rem)`), así que en un móvil
+   * de 320 px y en uno de 430 no está en el mismo sitio.
+   *
+   * Se busca por clase y no con `bind:this` porque la barra la pinta
+   * `ProjectionControls` dentro del `<slot>` de la lámina. La clase literal
+   * sobrevive al scoping de Svelte.
+   */
+  const rectDeLaBarra = () => document.querySelector('.controles')?.getBoundingClientRect() || null;
 
   const alEmpezarToque = (e) => {
     const t = e.touches?.[0];
-    toqueInicio = t ? { x: t.clientX, y: t.clientY } : null;
+    if (!t) {
+      toqueInicio = null;
+      return;
+    }
+
+    // De dónde SALE el gesto decide qué significa. Los `.panel` no están dentro
+    // de `.controles` —son hermanos—, de ahí las dos clases: sin ellos, un
+    // arrastre del deslizador de volumen escondería la barra debajo del dedo.
+    const sobreLaBarra = !!e.target?.closest?.('.controles, .panel');
+
+    toqueInicio = {
+      x: t.clientX,
+      y: t.clientY,
+      ms: Date.now(),
+      sobreLaBarra,
+      enLaFranja: enLaFranja(t.clientY, franjaDeCapitulo(rectDeLaBarra())),
+    };
   };
 
   const alTerminarToque = (e) => {
-    if (!toqueInicio) return;
-    const t = e.changedTouches?.[0];
-    const dx = t ? t.clientX - toqueInicio.x : 0;
-    const dy = t ? t.clientY - toqueInicio.y : 0;
+    const inicio = toqueInicio;
     toqueInicio = null;
-    if (!t) return;
-    // El `1.4` descarta la diagonal de un scroll hecho con el pulgar, que
-    // siempre se va un poco de lado.
-    if (Math.abs(dx) < DESLIZAMIENTO_MINIMO || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-    usarPistaBarra();
+    const t = e.changedTouches?.[0];
+    if (!inicio || !t) return;
+
+    const dx = t.clientX - inicio.x;
+    const dy = t.clientY - inicio.y;
+
+    const intencion = interpretarGesto({
+      dx,
+      dy,
+      ms: Date.now() - inicio.ms,
+      sobreLaBarra: inicio.sobreLaBarra,
+      enLaFranja: inicio.enLaFranja,
+      carreteQuieto,
+    });
+
+    if (intencion === 'ocultar-barra') {
+      usarPistaBarra();
+      ocultarControles();
+      return;
+    }
+
+    if (intencion === 'capitulo-siguiente' || intencion === 'capitulo-anterior') {
+      irACapitulo(intencion === 'capitulo-siguiente' ? 1 : -1);
+      return;
+    }
+
+    if (intencion !== 'alternar-barra') return;
+
     if (controlesVisibles) {
-      clearTimeout(ocultarTimer);
-      panelAbierto = '';
-      controlesVisibles = false;
+      ocultarControles();
       return;
     }
     ladoControles = dx > 0 ? 'izq' : 'der';
@@ -427,7 +523,7 @@
   };
 
   // Con ratón sí vale mover el puntero: no hay dedo que se confunda con un
-  // gesto de lectura.
+  // gesto de lectura, y en un escritorio la barra no tapa casi nada.
   const alMoverRaton = () => mostrarControles();
 
   // ── Teclado ───────────────────────────────────────────────────────────────
@@ -472,7 +568,7 @@
   });
 
   onDestroy(() => {
-    clearTimeout(ocultarTimer);
+    clearTimeout(quietoTimer);
     if (soltarPantalla) soltarPantalla();
     if (typeof document !== 'undefined') document.body.classList.remove('drawer-open');
     // La música se para al salir, igual que hace `TtsPlayer`: el servicio es un
@@ -486,14 +582,17 @@
 <!-- `versiculos` es lo que convierte la lámina en la lista deslizable: sin él
      pintaría un solo versículo, que es lo que hace en el proyector. -->
 <ProjectionSurface
+  bind:this={lamina}
   {principal}
   {secundario}
   fondoKey={prefs.fondo}
   ocupacion={prefs.ocupacion}
   animacion="none"
+  conReloj={false}
   {indice}
   {versiculos}
   onVisible={alVerVersiculo}
+  onScroll={alDesplazarCarrete}
   on:mousemove={alMoverRaton}
   on:touchstart={alEmpezarToque}
   on:touchend={alTerminarToque}
@@ -513,6 +612,33 @@
     <span class="pista-scroll" aria-hidden="true"><Icon name="chevron-up" /></span>
   {/if}
 
+  <!-- Salir, suelto arriba a la derecha (22 dic 2026). Sale de la barra a
+       petición del propietario: allí compartía fila con los ajustes, y cerrar
+       no es un ajuste.
+
+       EL CONTRASTE no se resuelve con `--tinta`. La lámina la publica por
+       fondo, pero el reloj y la marca la usan al 38 % y están para
+       reconocerse, no para leerse: sobre `mist` —humo blanco en movimiento— o
+       sobre `clouds`, un glifo suelto desaparece a ratos. Lo que vale sobre los
+       once con UNA sola regla es repetir el tratamiento de la propia barra, la
+       píldora oscura, que es justo lo que ella hace y por el mismo motivo. Y
+       no depende de que los once `ink` sean correctos, cosa que no vigila
+       ningún test: `tests/contrast.test.js` sólo mide las cinco paletas.
+
+       Su visibilidad es la MISMA variable que la de la barra, sin temporizador
+       propio: el propietario pidió que estuviera «ligado a la barra de abajo,
+       a la pulsación sobre pantalla, al slide sobre barra». -->
+  <button
+    type="button"
+    class="salir-suelto"
+    class:salir-suelto--oculto={!controlesVisibles}
+    title={$_('app.scroll.exit')}
+    aria-label={$_('app.scroll.exit')}
+    on:click={salir}
+  >
+    <Icon name="close" />
+  </button>
+
   <!-- La misma botonera que la proyección, con lo de proyectar apagado: aquí no
        hay pantalla en negro, ni animación de entrada, ni contador de
        diapositivas. Lo que queda es cómo se ve el texto, que sí importa
@@ -526,6 +652,7 @@
     lado={ladoControles}
     conPantallaCompleta={false}
     conProyeccion={false}
+    conSalir={false}
     conMusica={true}
     ambiente={$ttsAmbient}
     volumenMusica={$musicVolume}
@@ -548,6 +675,43 @@
 <style lang="scss">
   // Colores fijos y no los de la paleta, como todo lo que se pinta encima de la
   // lámina: ésta trae su propio fondo elegido entre once.
+
+  // La X de salir, suelta arriba a la derecha. Repite la píldora de la barra
+  // —mismo fondo, mismo borde, misma tinta— porque es lo único que garantiza
+  // que se lea sobre los once fondos sin escribir una regla por fondo. Esa
+  // esquina está libre porque el reloj no se pinta leyendo (`conReloj={false}`).
+  .salir-suelto {
+    position: absolute;
+    top: 1rem;
+    right: 1rem;
+    z-index: 2;
+    display: inline-grid;
+    place-items: center;
+    // 2.5rem = 40px: por encima del mínimo de 24 px (WCAG 2.5.8) y algo mayor
+    // que los botones de la barra, porque éste va solo y sin vecinos que
+    // ayuden a situarlo.
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 50%;
+    background: rgba(20, 24, 30, 0.86);
+    color: #f2f4f7;
+    cursor: pointer;
+    transition: opacity var(--motion-base, 200ms) ease;
+    --icon-size: 1.15rem;
+
+    &:hover {
+      background: rgba(32, 38, 46, 0.92);
+    }
+  }
+
+  // Atada a la barra: la misma variable, sin temporizador propio.
+  .salir-suelto--oculto {
+    opacity: 0;
+    pointer-events: none;
+  }
+
   .pista-gesto {
     position: absolute;
     left: 50%;

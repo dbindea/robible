@@ -1141,7 +1141,7 @@
       "blank_image_hint": "Aparece en lugar de la pantalla en negro. Se queda en este ordenador —no se envía a ninguna parte— y sigue ahí aunque cierres el navegador.",
       "blank_image_too_big": "La imagen es demasiado grande. Elige una de menos de 8 MB.",
       "blank_image_invalid": "Ese archivo no es una imagen.",
-      "swipe_hint": "Desliza a un lado para los controles",
+      "swipe_hint": "Toca la pantalla o desliza sobre la barra para ocultar los controles",
       "toggle_hide": "Quitar el versículo de la pantalla",
       "toggle_show": "Volver a mostrar el versículo"
     },

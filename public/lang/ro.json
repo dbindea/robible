@@ -1141,7 +1141,7 @@
       "blank_image_hint": "Apare în locul ecranului negru. Rămâne pe acest calculator — nu se trimite nicăieri — și se păstrează și după ce închizi browserul.",
       "blank_image_too_big": "Imaginea e prea mare. Alege una sub 8 MB.",
       "blank_image_invalid": "Fișierul acesta nu este o imagine.",
-      "swipe_hint": "Glisează într-o parte pentru controale",
+      "swipe_hint": "Atinge ecranul sau glisează peste bară pentru a ascunde controalele",
       "toggle_hide": "Ascunde versetul de pe ecran",
       "toggle_show": "Arată versetul pe ecran"
     },

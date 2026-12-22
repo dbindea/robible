@@ -51,6 +51,12 @@
    */
   export let conProyeccion = true;
   /**
+   * Si la X de salir va en la barra. La Biblia a scroll la pinta suelta arriba
+   * a la derecha desde el 22 dic 2026 y pasa `false`; la consola de proyección
+   * la conserva, porque allí salir es una acción más de la consola.
+   */
+  export let conSalir = true;
+  /**
    * El fondo musical. Sólo donde se LEE: delante de una congregación nadie
    * quiere que el proyector se ponga a sonar, y la música de la pantalla de
    * lectura ya la gobierna su propio reproductor.
@@ -304,13 +310,21 @@
     <span class="pista-lado pista-lado--izq" aria-hidden="true"><Icon name="arrow-left" /></span>
     <span class="pista-lado pista-lado--der" aria-hidden="true"><Icon name="arrow-right" /></span>
   {/if}
-  <button type="button" on:click={onSalir} title={textoSalir} aria-label={textoSalir}>
-    <Icon name="close" />
-  </button>
   <!-- Salir no es un ajuste: separarlo evita que el pulgar lo confunda con el
-       botón de al lado, que es el que se pulsa a menudo. -->
-  {#if lectura}
-    <span class="controles__filete" aria-hidden="true"></span>
+       botón de al lado, que es el que se pulsa a menudo.
+
+       En la Biblia a scroll ya no está aquí: desde el 22 dic 2026 va suelto
+       arriba a la derecha, que es donde el propietario lo quiere y donde no
+       comparte fila con los ajustes. Lo pinta `ScrollBible` en el `<slot>` de
+       la lámina. En la proyección se queda, porque allí la barra es una consola
+       y salir es una de sus acciones. -->
+  {#if conSalir}
+    <button type="button" on:click={onSalir} title={textoSalir} aria-label={textoSalir}>
+      <Icon name="close" />
+    </button>
+    {#if lectura}
+      <span class="controles__filete" aria-hidden="true"></span>
+    {/if}
   {/if}
   <!-- Las dos etiquetas eran la misma —«Cât din ecran umple textul»— en los dos
        botones, así que con lector de pantalla no había forma de saber cuál

@@ -1141,7 +1141,7 @@
       "blank_image_hint": "Shown instead of the black screen. It stays on this computer — it is never sent anywhere — and survives closing the browser.",
       "blank_image_too_big": "That image is too large. Pick one under 8 MB.",
       "blank_image_invalid": "That file is not an image.",
-      "swipe_hint": "Swipe sideways for the controls",
+      "swipe_hint": "Tap the screen or swipe the bar to hide the controls",
       "toggle_hide": "Take the verse off the screen",
       "toggle_show": "Put the verse back on screen"
     },
