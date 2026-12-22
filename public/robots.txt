@@ -110,15 +110,49 @@ Disallow: /profil
 Disallow: /predicile-mele
 Crawl-delay: 5
 
-# ── Rastreadores de modelos de lenguaje ──────────────────────────────────────
-# Fuera del todo. No traen visitas y sí tráfico.
+# ── Rastreadores de IA ───────────────────────────────────────────────────────
+# Cambiado el 22 dic 2026. Antes estaban todos fuera, con el argumento de que
+# «no traen visitas y sí tráfico». Eso sigue siendo verdad de unos y no de
+# otros: los proveedores separaron sus agentes en dos oficios y mezclarlos
+# cerraba la puerta a lo único que sí devuelve algo.
+#
+#   · ENTRENAMIENTO: se llevan el texto a un corpus y no devuelven ni visita ni
+#     enlace ni mención. Siguen fuera, y son los que están listados abajo.
+#   · BÚSQUEDA Y RESPUESTA: son los que hacen que un chat cite robible.com con
+#     su enlace cuando alguien pregunta por un pasaje o por una predicación.
+#
+# LOS DE BÚSQUEDA NO TIENEN GRUPO PROPIO, Y ES DELIBERADO. El grupo `*` ya dice
+# exactamente lo que les conviene: `Allow: /` para las páginas, y fuera
+# `/data/`, `/assets/` y los versículos sueltos. Darles grupo obligaría a
+# repetirles esos `Disallow` dentro —nota 1 de la cabecera— y ese descuido es
+# justo lo que costó 100 GB en septiembre de 2026. Sin grupo, la restricción es
+# correcta por construcción. Los nombres, comprobados contra la documentación de
+# cada proveedor el 22 dic 2026:
+#
+#     OpenAI      OAI-SearchBot, ChatGPT-User
+#     Anthropic   Claude-SearchBot, Claude-User
+#     Perplexity  PerplexityBot, Perplexity-User
+#
+# Dos avisos sobre esos nombres. Los `*-User` se disparan cuando una persona
+# pregunta algo concreto, no rastrean solos, y Perplexity documenta que el suyo
+# **no obedece robots.txt** de todas formas: bloquearlo exigiría una regla por
+# IP. Y van con guion ASCII — la documentación de Perplexity los publica con
+# guion corto Unicode, así que copiarlos y pegarlos falla sin dar ningún error.
+#
+# Qué sacan de aquí sin ejecutar JavaScript, que es lo que hacen todos: las
+# 4.756 páginas de capítulo traen el texto bíblico escrito en el HTML (medido,
+# 4,6 KB de texto visible en `/biblia/vdc/ioan/3`), y `/predici`,
+# `/predica/<slug>` y `/tema/<slug>` las escribe el Worker. Por eso NO se les
+# abre `/data/`: no renderizan, así que esos 4 MB por versión no les servirían
+# de nada. Es la diferencia con Googlebot, que sí renderiza y por eso tiene
+# grupo propio con los datos abiertos.
+#
+# Cloudflare inyecta además `Content-Signal: search=yes, ai-train=no,
+# use=reference` al principio del fichero servido, que dice lo mismo por la vía
+# estándar, y su propia lista de rastreadores de entrenamiento. Anthropic
+# respeta esa señal desde el 30 oct 2026, con la salvedad de que una regla
+# explícita de ClaudeBot manda sobre ella — y aquí la hay, abajo.
 User-agent: GPTBot
-Disallow: /
-
-User-agent: OAI-SearchBot
-Disallow: /
-
-User-agent: ChatGPT-User
 Disallow: /
 
 User-agent: ClaudeBot
@@ -130,9 +164,12 @@ Disallow: /
 User-agent: anthropic-ai
 Disallow: /
 
-User-agent: PerplexityBot
-Disallow: /
-
+# `Google-Extended` gobierna el entrenamiento de Gemini y su grounding, los dos
+# a la vez: Google no los separa. Se queda fuera porque lo que de verdad pone a
+# RoBible en las respuestas de Google son los AI Overviews, y ésos se sirven del
+# índice de Googlebot, que tiene su grupo abierto más arriba. Si algún día
+# interesa aparecer también en Gemini Apps, el cambio es quitar estas dos
+# líneas, no tocar nada más.
 User-agent: Google-Extended
 Disallow: /
 
