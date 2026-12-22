@@ -111,7 +111,7 @@
   </ul>
 
   <!-- ── Los fondos, de verdad ────────────────────────────────────────── -->
-  <!-- No es una ilustración: son los nueve fondos reales, pintados con el mismo
+  <!-- No es una ilustración: son los fondos reales, pintados con el mismo
        CSS que usa la proyección. Si mañana se añade uno, aparece aquí solo. -->
   <section class="fondos">
     <h2 class="seccion__titulo">{$_('app.projection_landing.f3_title')}</h2>
