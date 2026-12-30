@@ -135,7 +135,7 @@
   {:else if !topic}
     <div class="coleccion__estado">
       <h1>{$_('app.topics.curated.not_found')}</h1>
-      <a class="boton" href="/teme" on:click|preventDefault={() => irA('/teme')}>
+      <a class="boton boton--primario boton--grande" href="/teme" on:click|preventDefault={() => irA('/teme')}>
         {$_('app.topics.curated.all')}
       </a>
     </div>
@@ -355,17 +355,8 @@
 
   .otros__icono { display: inline-flex; }
 
-  .boton {
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.4rem;
-    padding: 0.55rem 1.2rem;
-    border-radius: var(--radius-md);
-    background: var(--color-accent-solid);
-    color: var(--color-on-primary);
-    font-weight: 700;
-    text-decoration: none;
-
-    &:hover { background: var(--color-accent-solid-hover); text-decoration: none; }
-  }
+  // `.boton` ya no se define aquí: es del sistema de diseño
+  // (`public/global.css`, sección BOTONES). Era la tercera copia de la misma
+  // clase con una forma propia —y sin centrar—, así que la plantilla dice hoy
+  // `--primario`, que es lo que este botón siempre fue.
 </style>

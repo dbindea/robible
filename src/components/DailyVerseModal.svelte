@@ -10,6 +10,7 @@
    *     compartido viene a leer ese versículo, no a que le tapen la pantalla
    */
   import { onMount, onDestroy } from 'svelte';
+  import Icon from './Icon.svelte';
   import Modal from './Modal.svelte';
   import VerseImageModal from './VerseImageModal.svelte';
   import { _ } from '../services/i18n.service';
@@ -112,9 +113,11 @@
         {$_('app.daily_verse.never')}
       </button>
       <button type="button" class="daily-verse__secondary" on:click={() => (showShare = true)}>
+        <Icon name="share" />
         {$_('app.daily_verse.share')}
       </button>
       <button type="button" class="daily-verse__primary" on:click={abrirEnContexto}>
+        <Icon name="book-open" />
         {$_('app.daily_verse.open')}
       </button>
     </svelte:fragment>
@@ -209,13 +212,19 @@
   // En pantallas estrechas los tres botones no caben en una fila y "Vezi în
   // context" caía sola a la segunda, descolgada. Se reparten la fila las dos
   // acciones y la salida se va debajo, centrada.
+  //
+  // El `flex: 1` es justo lo que destapaba el agujero del pie de `Modal`: al
+  // crecer, los dos botones dejaban su etiqueta contra el borde izquierdo con
+  // el resto vacío. Aquí había un `text-align: center` que NO hacía nada —el
+  // botón es `display: flex` y entonces la etiqueta es un ítem anónimo, así que
+  // manda `justify-content`—, y por eso se quitó: leerlo hacía pensar que el
+  // centrado estaba resuelto. Hoy lo resuelve el suelo de `Modal.svelte`.
   @media (max-width: 30rem) {
     .daily-verse__never {
       order: 3;
       width: 100%;
       margin-right: 0;
       padding-top: 0.75rem;
-      text-align: center;
     }
 
     .daily-verse__secondary,

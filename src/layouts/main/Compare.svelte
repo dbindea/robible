@@ -371,15 +371,31 @@
   <div class="compare-header__inner">
     <!-- ROW 1: Book selector + Exit -->
     <div class="compare-header__row compare-header__row--top">
-      <button type="button" class="compare-book-btn" on:click={() => (isBookDrawerOpen = true)}>
-        <span class="compare-book-btn__label">{$_('app.compare.select_book')}</span>
-        {#if selectedBookName}
-          <strong class="compare-book-btn__book">{selectedBookName}</strong>
-        {:else}
-          <strong class="compare-book-btn__book compare-book-btn__book--placeholder">
-            {$_('app.compare.select_book')}
-          </strong>
-        {/if}
+      <!-- El icono dice QUÉ se elige y el chevron dice que ESTO SE ABRE. Sin
+           ellos tenía forma de campo relleno y nada que lo distinguiera de una
+           etiqueta con un dato: el selector de versión de al lado sí traía su
+           chevron, así que dos controles hermanos se anunciaban distinto. -->
+      <button
+        type="button"
+        class="compare-book-btn"
+        aria-haspopup="dialog"
+        aria-expanded={isBookDrawerOpen}
+        on:click={() => (isBookDrawerOpen = true)}
+      >
+        <span class="compare-book-btn__icono" aria-hidden="true">
+          <Icon name="book" />
+        </span>
+        <span class="compare-book-btn__texto">
+          <span class="compare-book-btn__label">{$_('app.compare.select_book')}</span>
+          {#if selectedBookName}
+            <strong class="compare-book-btn__book">{selectedBookName}</strong>
+          {:else}
+            <strong class="compare-book-btn__book compare-book-btn__book--placeholder">
+              {$_('app.compare.select_book')}
+            </strong>
+          {/if}
+        </span>
+        <span class="compare-book-btn__chevron" aria-hidden="true"></span>
       </button>
 
       <!-- Botón Salir del modo comparación -->
@@ -886,11 +902,14 @@
     }
   }
 
+  // Este control NO se centra a propósito: es un CAMPO —rótulo arriba, valor
+  // debajo—, no un botón de etiqueta, y en móvil crece con `flex: 1`. Centrar
+  // su contenido lo haría parecer otra cosa; lo que le faltaba era anunciar
+  // que se abre, y eso lo dicen el icono y el chevron.
   .compare-book-btn {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.1rem;
+    align-items: center;
+    gap: 0.55rem;
     padding: 0.4rem 0.85rem;
     border: 1px solid color-mix(in srgb, var(--color-accent) 42%, transparent);
     border-radius: 0.3rem;
@@ -898,6 +917,36 @@
     cursor: pointer;
     transition: var(--transition);
     min-width: 12rem;
+
+    &__icono {
+      display: inline-flex;
+      flex: 0 0 auto;
+      color: var(--color-blue);
+      --icon-size: 1.15rem;
+    }
+
+    // La columna del campo. `min-width: 0` para que el nombre largo de un libro
+    // se recorte aquí en vez de ensanchar el botón.
+    &__texto {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0.1rem;
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    // Mismo dibujo que el del selector de versión: dos controles hermanos se
+    // anuncian igual.
+    &__chevron {
+      width: 0.5rem;
+      height: 0.5rem;
+      flex: 0 0 auto;
+      border-right: 2px solid var(--color-blue);
+      border-bottom: 2px solid var(--color-blue);
+      transform: translateY(-0.1rem) rotate(45deg);
+    }
 
     &:hover,
     &:focus-visible {
@@ -918,10 +967,20 @@
       color: var(--color-blue);
     }
 
+    &__label,
+    &__book {
+      max-width: 100%;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
     &__book {
       font-size: 0.95rem;
       font-weight: 700;
-      color: var(--color-bg-dark);
+      // `--color-ink`, no el alias heredado `--color-bg-dark`: es exactamente
+      // el mismo valor (el alias no hace otra cosa que apuntar aquí).
+      color: var(--color-ink);
       line-height: 1.25;
 
       &--placeholder {

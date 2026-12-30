@@ -475,7 +475,7 @@
     <div class="perfil__vacio">
       <p class="perfil__vacio-icono" aria-hidden="true">👤</p>
       <p>{$_('app.profile.login_required')}</p>
-      <button type="button" class="perfil__cta" on:click={openAuthMenu}>
+      <button type="button" class="boton" on:click={openAuthMenu}>
         {$_('app.topics.login_prompt_action')}
       </button>
     </div>
@@ -975,50 +975,12 @@
     }
   }
 
-  // OJO: `.perfil__cta` comparte estilos con `.boton`. No metas una regla nueva
-  // entre las dos líneas del selector — se lleva el grupo y deja al CTA sin
-  // estilo de botón. Ya ha pasado.
-  .perfil__cta,
-  .boton {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    // El tamaño del icono se fija aquí, en el contenedor: una regla `.boton svg`
-    // no le alcanza, porque el scoping de Svelte le pone al `<svg>` la clase de
-    // Icon.svelte (trampa 28).
-    gap: 0.4rem;
-    --icon-size: 1rem;
-    min-height: 2.4rem;
-    padding: 0.55rem 1.15rem;
-    border: 1px solid var(--color-line);
-    border-radius: var(--radius-pill);
-    background: var(--color-surface);
-    color: var(--color-ink);
-    font: inherit;
-    font-size: var(--font-size-small);
-    font-weight: 700;
-    text-decoration: none;
-    cursor: pointer;
-    transition: var(--transition);
-
-    &:hover {
-      border-color: var(--color-accent);
-      color: var(--color-accent-ink);
-      text-decoration: none;
-    }
-  }
-
-  .boton--primario {
-    border-color: var(--color-accent);
-    // Relleno de acento porque lleva texto encima; `--color-accent` solo da 3:1.
-    background: var(--color-accent-solid);
-    color: var(--color-on-primary);
-
-    &:hover {
-      background: var(--color-accent-solid-hover);
-      color: var(--color-on-primary);
-    }
-  }
+  // `.boton` y `.boton--primario` ya NO se definen aquí: son del sistema de
+  // diseño (`public/global.css`, sección BOTONES). Esta copia era la correcta
+  // de las tres que había —píldora, neutra por defecto y centrada— y es la que
+  // se llevó allí tal cual, así que estas pantallas no cambian de aspecto.
+  // `.perfil__cta` era un alias de `.boton` con otro nombre; hoy lleva la clase
+  // en la plantilla y no necesita regla.
 
   // ── Cabecera ──────────────────────────────────────────────────────────────
   // Misma portada que /predici y /teme: el sitio tiene que reconocerse.

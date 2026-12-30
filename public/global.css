@@ -752,6 +752,128 @@ svg {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   BOTONES
+   ───────────────────────────────────────────────────────────────────────────
+   La forma de la casa para un botón con etiqueta.
+
+   POR QUÉ ESTÁ AQUÍ: vivía copiada en tres componentes —`Profile`,
+   `Memorize` y `CuratedTopic`— con el MISMO nombre de clase y tres formas
+   distintas. Medido en el navegador el 30 dic 2026: en el perfil `.boton` era
+   la acción NEUTRA (píldora, fondo `rgb(255,255,255)`, centrada, 14 px); en
+   memorare y en las colecciones era la acción PRINCIPAL (esquina de 8 px,
+   fondo `rgb(35,111,151)`, sin centrar, 16 px). El scoping de Svelte las
+   mantenía separadas, así que nada fallaba nunca: simplemente la aplicación no
+   se parecía a sí misma, y «primario» y «neutro» se escribían igual.
+
+   POR QUÉ UNA CLASE Y NO UN COMPONENTE `<Boton>`: el sistema de diseño de
+   RoBible vive en este fichero y los componentes lo consumen. Una clase se
+   deja ajustar desde el componente que la usa, que es lo que hace media
+   aplicación con razones escritas una por una; los estilos de un componente
+   Svelte NO cruzan su frontera, así que cada uno de esos ajustes pasaría a ser
+   un `prop` o un `:global`. Y `class:` no compila sobre un componente, que es
+   la misma piedra con la que ya tropieza `<Icon>` (trampa 28). Es el patrón de
+   `.icon-btn`: una base y modificadores que fijan sólo lo que cambia.
+
+   EL CENTRADO, que es lo que esto viene a cerrar: un `<button>` a secas lo
+   centra el navegador, porque su hoja de estilos le da `text-align: center`.
+   En cuanto alguien lo hace `display: flex` —y hay que hacerlo para ponerle un
+   icono al lado— ese `text-align` DEJA DE PINTAR NADA: el texto pasa a ser un
+   ítem anónimo del flex y quien manda es `justify-content`, que si no se dice
+   vale `normal`, o sea pegado a la izquierda. No se nota mientras el botón
+   mide lo que mide su texto, y salta en cuanto crece (`flex: 1`,
+   `width: 100%`). Es lo que se veía en el diálogo del versículo del día, con
+   un `text-align: center` escrito al lado sin efecto ninguno.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.boton {
+  display: inline-flex;
+  align-items: center;
+  /* Lo que de verdad centra la etiqueta. Ver la nota de arriba. */
+  justify-content: center;
+  gap: 0.4rem;
+  /* El tamaño del icono se fija en el CONTENEDOR: una regla `.boton svg` no
+     alcanza al <svg> de Icon.svelte, que lleva otra clase de ámbito. */
+  --icon-size: 1rem;
+  /* 2.4rem ≈ 38 px, por encima del mínimo de objetivo táctil (WCAG 2.5.8). */
+  min-height: 2.4rem;
+  padding: 0.55rem 1.15rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  font-size: var(--font-size-small);
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.boton:hover,
+.boton:focus-visible {
+  border-color: var(--color-accent);
+  color: var(--color-accent-ink);
+  text-decoration: none;
+}
+
+.boton:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.boton:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.boton:disabled:hover {
+  border-color: var(--color-line);
+  color: var(--color-ink);
+}
+
+/* La acción principal de la pantalla. El relleno es `--color-accent-solid` y
+   no `--color-accent` porque lleva texto encima: el acento de la casa da
+   3.30:1 con blanco y AA pide 4.5:1. */
+.boton--primario {
+  border-color: var(--color-accent);
+  background: var(--color-accent-solid);
+  color: var(--color-on-primary);
+}
+
+.boton--primario:hover,
+.boton--primario:focus-visible {
+  border-color: var(--color-accent-solid-hover);
+  background: var(--color-accent-solid-hover);
+  color: var(--color-on-primary);
+}
+
+.boton--primario:disabled:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent-solid);
+  color: var(--color-on-primary);
+}
+
+/* Acompaña en una fila de lista, donde el botón no es lo que manda. */
+.boton--pequeno {
+  min-height: 2.25rem;
+  padding: 0.4rem 0.9rem;
+}
+
+/* Para lo que se pulsa muchas veces seguidas —la práctica de memorización— y
+   quiere un objetivo mayor que el de una fila de formulario. */
+.boton--grande {
+  min-height: 2.5rem;
+  padding: 0.55rem 1.2rem;
+  font-size: var(--font-size-body);
+}
+
+/* Ocupa la fila entera. Existe sobre todo porque es justo el caso en el que se
+   nota si la etiqueta no va centrada. */
+.boton--bloque {
+  display: flex;
+  width: 100%;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
    SUPERFICIES DE CRISTAL
    ───────────────────────────────────────────────────────────────────────────
    Sólo para lo que está FIJO en pantalla: navbar, player, menú, modales,

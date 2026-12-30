@@ -132,7 +132,7 @@
     <div class="aviso">
       <h1>{$_('app.memorize.title')}</h1>
       <p>{$_('app.memorize.login_required')}</p>
-      <button class="boton" on:click={openAuthMenu}>{$_('app.topics.login_prompt_action')}</button>
+      <button class="boton boton--primario boton--grande" on:click={openAuthMenu}>{$_('app.topics.login_prompt_action')}</button>
     </div>
   {:else if practicando}
     <!-- ── Práctica ──────────────────────────────────────────────────────── -->
@@ -173,17 +173,17 @@
 
       <div class="practica__acciones">
         {#if !revelado}
-          <button class="boton boton--suave" on:click={() => (revelado = true)}>
+          <button class="boton boton--grande" on:click={() => (revelado = true)}>
             <Icon name="eye" />
             {$_('app.memorize.reveal')}
           </button>
         {:else}
           <p class="practica__pregunta">{$_('app.memorize.how_did_it_go')}</p>
           <div class="practica__botones">
-            <button class="boton boton--suave" on:click={() => responder(false)}>
+            <button class="boton boton--grande" on:click={() => responder(false)}>
               {$_('app.memorize.again')}
             </button>
-            <button class="boton" on:click={() => responder(true)}>
+            <button class="boton boton--primario boton--grande" on:click={() => responder(true)}>
               <Icon name="check" />
               {$_('app.memorize.got_it')}
             </button>
@@ -229,7 +229,7 @@
                 <p class="fila__verso">{m.text}</p>
               </div>
               <div class="fila__acciones">
-                <button class="boton boton--pequeno" on:click={() => empezar(m)}>{$_('app.memorize.practice')}</button>
+                <button class="boton boton--primario boton--pequeno" on:click={() => empezar(m)}>{$_('app.memorize.practice')}</button>
                 <button class="icono" on:click={() => irAlVersiculo(m.href)} aria-label={$_('app.memorize.open_context')}>
                   <Icon name="book-open" />
                 </button>
@@ -255,7 +255,7 @@
                 <p class="fila__verso">{m.text}</p>
               </div>
               <div class="fila__acciones">
-                <button class="boton boton--pequeno boton--suave" on:click={() => empezar(m)}>{$_('app.memorize.practice')}</button>
+                <button class="boton boton--pequeno" on:click={() => empezar(m)}>{$_('app.memorize.practice')}</button>
                 <button class="icono" on:click={() => quitar(m)} aria-label={$_('app.memorize.remove')}>
                   <Icon name="trash" />
                 </button>
@@ -587,39 +587,13 @@
   }
 
   // ── Controles ─────────────────────────────────────────────────────────────
-  .boton {
-    display: inline-flex;
-    gap: 0.4rem;
-    align-items: center;
-    min-height: 2.5rem;
-    padding: 0.55rem 1.2rem;
-    border: 1px solid transparent;
-    border-radius: var(--radius-md);
-    // Relleno de acento porque lleva texto encima: el acento a secas da 3.30:1.
-    background: var(--color-accent-solid);
-    color: var(--color-on-primary);
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-    transition: var(--transition);
-    --icon-size: 1rem;
-
-    &:hover { background: var(--color-accent-solid-hover); }
-  }
-
-  .boton--suave {
-    border-color: var(--color-line);
-    background: var(--color-surface-raised);
-    color: var(--color-ink);
-
-    &:hover { border-color: var(--color-accent); background: var(--wash-hover); }
-  }
-
-  .boton--pequeno {
-    min-height: 2.25rem;
-    padding: 0.4rem 0.9rem;
-    font-size: var(--font-size-small);
-  }
+  // `.boton` ya no se define aquí: es del sistema de diseño
+  // (`public/global.css`, sección BOTONES). Aquí `.boton` a secas significaba
+  // la acción PRINCIPAL y `--suave` la neutra, justo al revés que en el perfil,
+  // con la misma clase. Ahora la plantilla dice `--primario` donde la acción
+  // manda y nada donde acompaña, que es lo que ya se leía en el perfil.
+  // `--grande` conserva el tamaño que tenían estos botones (cuerpo de texto y
+  // 2.5rem de alto): se pulsan muchas veces seguidas durante la práctica.
 
   .icono {
     display: inline-flex;
