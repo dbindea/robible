@@ -231,10 +231,21 @@
    * igual.
    *
    * `:global` porque los botones llegan por el slot: los pinta el componente
-   * padre y no esta plantilla, así que Svelte no los ve al compilar. */
+   * padre y no esta plantilla, así que Svelte no los ve al compilar.
+   *
+   * El `justify-content` NO es decorativo y llegó tarde: este `display: flex`
+   * convierte la etiqueta en un ítem anónimo del flex, y a partir de ahí el
+   * `text-align: center` que cualquiera escribiría —y que el diálogo del
+   * versículo del día tenía escrito— deja de pintar nada. Sin decir nada vale
+   * `normal`, o sea pegado a la izquierda. Mientras el botón mide lo que mide
+   * su texto no se ve; salta en cuanto uno crece (`flex: 1` en móvil) y
+   * entonces la etiqueta se queda contra el borde con el resto del botón
+   * vacío. Medido en el navegador: «Distribuie» a 36 px de su sitio y
+   * «Nu mai afișa» a 121. */
   :where(.modal__footer) :global(button) {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 0.4rem;
     /* 2.4rem de alto: por encima del mínimo de objetivo táctil (WCAG 2.5.8). */
     min-height: 2.4rem;
